@@ -231,8 +231,13 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .alloc-key { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-3); padding: 4px 18px 10px; }
 .wbar { grid-column: 1 / -1; height: 3px; background: var(--rule); border-radius: 2px; margin-top: 4px; }
 .wbar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
-.order { display: grid; grid-template-columns: 1.3fr 1fr auto auto; gap: 8px; padding: 4px 18px 6px; }
-.order input { min-width: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 11px 12px; }
+.order { display: grid; gap: 12px; min-width: 0; margin: 0; border: 0; padding: 4px 18px 6px; }
+.order label { display: grid; gap: 4px; min-width: 0; font-size: 13px; font-weight: 600; }
+.order input, .order select { width: 100%; min-width: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 16px; font-weight: 400; color: var(--ink); }
+.order-size, .order-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.order-preview, .order-feedback { margin: 0; color: var(--ink-2); font-size: 14px; }
+.order-preview span, .order-preview strong { display: block; }
+.order-preview strong { color: var(--ink); }
 .btn.sell { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink-3); }
 .trade { display: flex; justify-content: space-between; gap: 12px; padding: 10px 18px; font-size: 13px; }
 .trade > span:last-child { text-align: right; font-size: 12px; white-space: nowrap; }

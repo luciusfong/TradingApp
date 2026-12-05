@@ -84,7 +84,8 @@ final class StrategyCheck {
         if (paper == null || rulesJson == null) return;
 
         Strategies.Account acct = new Strategies.Account();
-        acct.start = paper.optDouble("start", 100000);
+        PaperCapital.upgrade(paper);
+        acct.start = paper.optDouble("start", PaperCapital.START_CASH);
         acct.cash = paper.optDouble("cash", 0);
         acct.realized = paper.optDouble("realized", 0);
         JSONObject pos = paper.optJSONObject("positions");

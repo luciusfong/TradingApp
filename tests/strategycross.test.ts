@@ -25,7 +25,7 @@ function build(seed: number) {
   const pick = <T,>(xs: T[]) => xs[Math.floor(r() * xs.length)];
   const px = (lo: number, hi: number) => Math.round((lo + r() * (hi - lo)) * 100) / 100;
   const base: Record<string, number> = { AAA: px(20, 400), BBB: px(20, 400), CCC: px(20, 400), DDD: px(5, 80), FUT: px(1000, 6000) };
-  const a: Account = { ...newAccount(), cash: Math.round(px(5000, 100000)), realized: px(-500, 500) };
+  const a: Account = { ...newAccount(), start: 100_000, cash: Math.round(px(5000, 100000)), realized: px(-500, 500) };
   for (const s of SYMS) {
     const roll = r();
     if (s === 'FUT') { if (roll < 0.4) a.positions.FUT = { qty: pick([1, 2, -1]), avgCost: px(base.FUT * 0.95, base.FUT * 1.05), mult: 50, future: true }; continue; }

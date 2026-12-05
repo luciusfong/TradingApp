@@ -14,7 +14,8 @@ US market data, news sentiment, screens and paper trading for Android. No server
 - **Screener alerts** (Settings, off by default): about once an hour an Android background job re-runs the Macro, Quant and Technical screens with your filters and notifies you of matches that were not there on its previous run. See "Native code" below.
 - **Market news** with an overall mood score, limited to the last 3 days. Headlines are sorted into categories (`categoryOf` in `src/lib/news.ts`) and rolled up into Filings (SEC filings, FDA approvals, insider, institutional), News (geopolitical, tech, financial, economics), Corporate (M&A, IPOs, private markets, dividends, corporate funds) and Other. Private markets covers private equity and venture capital: funding rounds, buyouts, fund raises.
 - **Trading** tab with Paper and Live.
-  - Paper is a $100,000 pretend account (long and short, stocks and the listed futures with contract multipliers, simplified margin, fills at the latest quote) with a position breakdown; logic in `src/lib/paper.ts`.
+  - Paper starts with $10,000,000. Existing $100,000 paper accounts receive $9,900,000 in additional cash and keep their positions and trades. The account supports long and short positions in stocks and the listed futures, with contract multipliers, simplified margin, and fills at the latest quote. See `src/lib/paper.ts`.
+  - For a paper order, select a ticker or enter your own. Enter a quantity to see its estimated dollar value, or a dollar amount to see the whole shares or contracts it covers. Both Buy and Sell refresh the quote before filling. Futures amounts use the full contract value.
   - Live is a read-only view of an Interactive Brokers account. It cannot place orders. See "IBKR" below.
   - Strategies (paper only): sell at a target or stop price, and rebalance to target weights, manually or automatically past a drift limit. Checked every minute while the app is open and, with "Paper strategies in the background" on (Profile), about once an hour while it is closed: the Android job (`native/java/StrategyCheck.java`, rules ported in `Strategies.java` and checked against the TypeScript by `npm run test:native`) works on a copy of the account kept in Capacitor Preferences (`src/lib/mirror.ts`), and the app takes its changes over when it next opens. Fills at the quote at that moment. `src/lib/strategy.ts`.
 - **Profile** tab: sign-in buttons for Google, Microsoft and Apple (placeholders until each provider is registered), the Wise wallet (balances; Withdraw drafts a transfer to a saved bank recipient, Deposit shows the bank details that pay into each balance; the app cannot pay for a transfer, see "Wise" below), then connections, settings and backup.
@@ -73,7 +74,7 @@ Every push to `main` runs **Build APK** in GitHub Actions and publishes the resu
 npm install
 npm test             # rules, parsers, paper account, filters
 npm run test:native  # Java alert rules against the TypeScript ones (needs a JDK)
-npm run dev          # UI in a browser (live data needs the phone build)
+npm run dev          # browser UI with Yahoo quotes and charts through the local dev server
 ```
 
 `signing/debug.keystore` is a debug-grade key kept in the repo so each build can install over the previous one. Anyone who has this key can sign an app that installs over yours and reads its data, including a stored Wise token, so keep the repository private or replace the key with a private one (kept as a GitHub secret) before storing real credentials in the app.

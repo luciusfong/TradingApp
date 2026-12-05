@@ -12,7 +12,7 @@ export interface Trade { symbol: string; side: 'buy' | 'sell'; qty: number; pric
 export interface Account { start: number; cash: number; realized: number; positions: Record<string, Position>; trades: Trade[] }
 export interface Order { symbol: string; side: 'buy' | 'sell'; qty: number; price: number; time?: number; mult?: number; future?: boolean }
 
-export const START_CASH = 100_000;
+export const START_CASH = 10_000_000;
 export const MARGIN = { long: 1, short: 0.5, future: 0.1 };
 export const newAccount = (): Account => ({ start: START_CASH, cash: START_CASH, realized: 0, positions: {}, trades: [] });
 const cents = (v: number) => Math.round(v * 100) / 100;

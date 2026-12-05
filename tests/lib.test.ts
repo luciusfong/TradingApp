@@ -284,7 +284,7 @@ describe('fundamentals', () => {
 });
 
 import { categoryOf, groupOf, GROUPS } from '../src/lib/news';
-import { applyOrder, breakdown, newAccount } from '../src/lib/paper';
+import { applyOrder, breakdown, newAccount, START_CASH } from '../src/lib/paper';
 
 describe('news categories', () => {
   it('sorts headlines into categories', () => {
@@ -316,39 +316,42 @@ describe('news categories', () => {
 });
 
 describe('paper account', () => {
+  it('opens with ten million dollars in cash', () => {
+    expect(newAccount()).toMatchObject({ start: 10_000_000, cash: 10_000_000 });
+  });
   it('buys, averages cost and sells with realised profit', () => {
     let a = newAccount();
     a = applyOrder(a, { symbol: 'AAPL', side: 'buy', qty: 10, price: 100 });
     a = applyOrder(a, { symbol: 'AAPL', side: 'buy', qty: 10, price: 120 });
     expect(a.positions.AAPL).toEqual({ qty: 20, avgCost: 110 });
-    expect(a.cash).toBe(97800);
+    expect(a.cash).toBe(START_CASH - 2200);
     a = applyOrder(a, { symbol: 'AAPL', side: 'sell', qty: 5, price: 130 });
     expect(a.realized).toBe(100);
     expect(a.positions.AAPL.qty).toBe(15);
-    expect(a.cash).toBe(98450);
+    expect(a.cash).toBe(START_CASH - 1550);
     a = applyOrder(a, { symbol: 'AAPL', side: 'sell', qty: 15, price: 110 });
     expect(a.positions.AAPL).toBeUndefined();
     expect(a.trades.length).toBe(4);
   });
   it('rejects orders it cannot fill', () => {
     const a = newAccount();
-    expect(() => applyOrder(a, { symbol: 'AAPL', side: 'buy', qty: 1000, price: 200 })).toThrow(/Not enough buying power/);
-    expect(() => applyOrder(a, { symbol: 'AAPL', side: 'sell', qty: 1001, price: 200 })).toThrow(/Not enough buying power/);
+    expect(() => applyOrder(a, { symbol: 'AAPL', side: 'buy', qty: 50_001, price: 200 })).toThrow(/Not enough buying power/);
+    expect(() => applyOrder(a, { symbol: 'AAPL', side: 'sell', qty: 100_001, price: 200 })).toThrow(/Not enough buying power/);
     expect(() => applyOrder(a, { symbol: 'AAPL', side: 'buy', qty: 1.5, price: 200 })).toThrow(/whole number/);
   });
   it('sells short and buys to cover', () => {
     let a = applyOrder(newAccount(), { symbol: 'TSLA', side: 'sell', qty: 100, price: 300 });
     expect(a.positions.TSLA).toEqual({ qty: -100, avgCost: 300 });
-    expect(a.cash).toBe(130000);
+    expect(a.cash).toBe(START_CASH + 30000);
     let b = breakdown(a, { TSLA: 270 });
-    expect(b.equity).toBe(103000);
+    expect(b.equity).toBe(START_CASH + 3000);
     expect(b.rows[0]).toMatchObject({ short: true, exposure: 27000, pnl: 3000 });
     expect(b.rows[0].pnlPct).toBeCloseTo(10);
     expect(b.required).toBe(13500);
     a = applyOrder(a, { symbol: 'TSLA', side: 'buy', qty: 100, price: 270 });
     expect(a.positions.TSLA).toBeUndefined();
     expect(a.realized).toBe(3000);
-    expect(a.cash).toBe(103000);
+    expect(a.cash).toBe(START_CASH + 3000);
     // selling more than is held flips the position
     a = applyOrder(a, { symbol: 'AAPL', side: 'buy', qty: 10, price: 100 });
     a = applyOrder(a, { symbol: 'AAPL', side: 'sell', qty: 30, price: 110 });
@@ -357,17 +360,17 @@ describe('paper account', () => {
   });
   it('trades futures on margin with a contract multiplier', () => {
     let a = applyOrder(newAccount(), { symbol: 'ES=F', side: 'buy', qty: 2, price: 6000, mult: 50, future: true });
-    expect(a.cash).toBe(100000);
+    expect(a.cash).toBe(START_CASH);
     expect(a.positions['ES=F']).toEqual({ qty: 2, avgCost: 6000, mult: 50, future: true });
     const b = breakdown(a, { 'ES=F': 6010 });
     expect(b.rows[0].exposure).toBe(601000);
     expect(b.rows[0].pnl).toBe(1000);
-    expect(b.equity).toBe(101000);
+    expect(b.equity).toBe(START_CASH + 1000);
     expect(b.required).toBeCloseTo(60100);
-    expect(() => applyOrder(a, { symbol: 'ES=F', side: 'buy', qty: 2, price: 6000 })).toThrow(/Not enough buying power/);
+    expect(() => applyOrder(a, { symbol: 'ES=F', side: 'buy', qty: 332, price: 6000 })).toThrow(/Not enough buying power/);
     a = applyOrder(a, { symbol: 'ES=F', side: 'sell', qty: 3, price: 5990 });
     expect(a.realized).toBe(-1000);
-    expect(a.cash).toBe(99000);
+    expect(a.cash).toBe(START_CASH - 1000);
     expect(a.positions['ES=F']).toMatchObject({ qty: -1, avgCost: 5990, mult: 50 });
     // closing is always allowed, even with no buying power left
     const broke = { ...a, cash: 0 };
@@ -378,16 +381,16 @@ describe('paper account', () => {
     a = applyOrder(a, { symbol: 'AAPL', side: 'buy', qty: 100, price: 100 });
     a = applyOrder(a, { symbol: 'MSFT', side: 'buy', qty: 50, price: 400 });
     const b = breakdown(a, { AAPL: 110 });
-    expect(b.equity).toBe(101000);
+    expect(b.equity).toBe(START_CASH + 1000);
     expect(b.rows[0].symbol).toBe('MSFT');
     expect(b.rows[0].priced).toBe(false);
     expect(b.rows[1].pnl).toBe(1000);
     expect(b.rows[1].pnlPct).toBeCloseTo(10);
-    expect(b.rows[1].weight).toBeCloseTo(10.89, 1);
+    expect(b.rows[1].weight).toBeCloseTo(0.11, 3);
     expect(b.total).toBe(1000);
     expect(b.longExp).toBe(31000);
     expect(b.shortExp).toBe(0);
-    expect(b.buyingPower).toBe(70000);
+    expect(b.buyingPower).toBe(START_CASH - 30000);
   });
 });
 
@@ -400,7 +403,7 @@ describe('widget data', () => {
       { s: 'CL=F', l: 'CLmain', n: 'Crude oil futures' },
     ]);
     const a = applyOrder(newAccount(), { symbol: 'AAPL', side: 'buy', qty: 10, price: 100 });
-    expect(widgetPaper(a)).toEqual({ cash: 99000, start: 100000, positions: [{ s: 'AAPL', l: 'AAPL', q: 10, c: 100, m: 1, f: false }] });
+    expect(widgetPaper(a)).toEqual({ cash: START_CASH - 1000, start: START_CASH, positions: [{ s: 'AAPL', l: 'AAPL', q: 10, c: 100, m: 1, f: false }] });
   });
 });
 
@@ -694,7 +697,7 @@ import { priceOrder, rebalancePlan, runRules, type PriceRule, type RebalanceRule
 
 describe('strategies', () => {
   const base = () => {
-    let a = newAccount();
+    let a = { ...newAccount(), start: 100_000, cash: 100_000 };
     a = applyOrder(a, { symbol: 'AAPL', side: 'buy', qty: 100, price: 200 });
     a = applyOrder(a, { symbol: 'MSFT', side: 'buy', qty: 50, price: 400 });
     return a; // 20,000 + 20,000 invested, 60,000 cash

@@ -1,5 +1,5 @@
 import { localChanged } from './mirror';
-import { newAccount, type Account } from './paper';
+import { newAccount, START_CASH, type Account } from './paper';
 export interface Holding { symbol: string; name?: string; label?: string; q?: string; mult?: number } // mult: dollars per point for one futures contract
 
 // Futures and indexes: the data symbol, the label shown in the app, and the
@@ -73,5 +73,15 @@ export function cleanSymbol(input: string): string {
   return ALIAS[s] ?? s;
 }
 
-export const loadPaper = (): Account => ({ ...newAccount(), ...read<Partial<Account>>('ta.paper', {}) });
+export function loadPaper(): Account {
+  const account = { ...newAccount(), ...read<Partial<Account>>('ta.paper', {}) };
+  if (account.start === 100_000) {
+    account.cash += START_CASH - account.start;
+    account.start = START_CASH;
+    // Also covers restored backups and older background copies. Keep the revision so
+    // a newer set of background trades can still be adopted and upgraded on read.
+    write('ta.paper', account);
+  }
+  return account;
+}
 export const savePaper = (a: Account) => { write('ta.paper', a); localChanged(); };

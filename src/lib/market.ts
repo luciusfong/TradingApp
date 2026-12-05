@@ -1,4 +1,5 @@
 import { httpGet } from './http';
+import { Capacitor } from '@capacitor/core';
 
 export interface Quote {
   symbol: string;
@@ -23,8 +24,10 @@ const RANGE: Record<Range, { range: string; interval: string }> = {
   '1Y': { range: '1y', interval: '1d' },
 };
 
+// The local browser preview uses Vite's chart proxy. Android fetches quotes directly.
+const yahooOrigin = import.meta.env.DEV && !Capacitor.isNativePlatform() ? '' : 'https://query1.finance.yahoo.com';
 const yahooUrl = (symbol: string, range: string, interval: string) =>
-  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}&includePrePost=false`;
+  `${yahooOrigin}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}&includePrePost=false`;
 
 // Pure parsers are exported so they can be unit-tested against sample payloads.
 export function parseYahooChart(data: any): { series: Series; meta: any } {

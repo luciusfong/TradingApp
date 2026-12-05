@@ -64,7 +64,7 @@ final class WidgetData {
     static JSONObject paper(Context c) {
         try {
             String raw = appValue(c, "widget.paper");
-            return raw == null ? null : new JSONObject(raw);
+            return raw == null ? null : PaperCapital.upgrade(new JSONObject(raw));
         } catch (Exception e) {
             return null;
         }
