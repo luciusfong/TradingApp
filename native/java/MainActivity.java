@@ -23,7 +23,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
-        StrategyCheck.setForeground(this, true);
+        StrategyCheck.setForeground(true);
     }
 
     // Leaving the app: push the latest watchlist and paper account to the home-screen widget,
@@ -31,7 +31,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
-        StrategyCheck.setForeground(this, false);
+        StrategyCheck.setForeground(false);
         TradingWidget.refreshFromApp(this);
         ScreenerJob.sync(this);
     }

@@ -6,7 +6,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.os.Build;
 
 import org.json.JSONArray;
@@ -31,10 +30,9 @@ import java.util.Map;
 final class StrategyCheck {
     static final String KEY = "strategy.state";
     private static final String STORE = "CapacitorStorage";
-    private static final String PREFS = "ta_strategy";
     private static final String CHANNEL = "strategies";
-    private static final long FOREGROUND_TRUST_MS = 6 * 60 * 60 * 1000L;
     private static final Object LOCK = new Object();
+    private static volatile boolean foreground;
 
     private StrategyCheck() {}
 
@@ -59,13 +57,8 @@ final class StrategyCheck {
         return false;
     }
 
-    static void setForeground(Context c, boolean fg) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("fg", fg).putLong("fgAt", System.currentTimeMillis()).apply();
-    }
-
-    private static boolean inForeground(Context c) {
-        SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        return sp.getBoolean("fg", false) && System.currentTimeMillis() - sp.getLong("fgAt", 0) < FOREGROUND_TRUST_MS;
+    static void setForeground(boolean fg) {
+        foreground = fg;
     }
 
     static void run(Context c) {
@@ -83,7 +76,7 @@ final class StrategyCheck {
     }
 
     private static void check(Context c) throws Exception {
-        if (inForeground(c) || !enabled(c)) return;
+        if (foreground || !enabled(c)) return;
         JSONObject st = state(c);
         long rev = st.optLong("rev", 0);
         JSONObject paper = st.optJSONObject("paper");
@@ -150,7 +143,7 @@ final class StrategyCheck {
 
         // The app may have opened, or changed the rules, while prices were loading.
         JSONObject latest = state(c);
-        if (inForeground(c) || latest == null || latest.optLong("rev", -1) != rev) return;
+        if (foreground || latest == null || latest.optLong("rev", -1) != rev) return;
 
         // Write back: account, trades, rule states, activity log.
         JSONObject positions = new JSONObject();
@@ -181,15 +174,19 @@ final class StrategyCheck {
         List<String> lines = new ArrayList<>();
         for (Strategies.Fired f : res.fired) {
             log.put(new JSONObject().put("ruleId", f.ruleId).put("text", f.text).put("time", f.time).put("ok", f.ok).put("bg", true));
-            lines.add(f.text);
+            if (f.filledOrders > 0) lines.add(f.text);
         }
         JSONArray oldLog = st.optJSONArray("log");
         for (int i = 0; oldLog != null && i < oldLog.length() && log.length() < 30; i++) log.put(oldLog.get(i));
 
         st.put("paper", paper).put("rules", rulesJson).put("log", log).put("rev", rev + 1).put("from", "bg");
-        c.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().putString(KEY, st.toString()).putString("widget.paper", widgetPaper(c, res.account)).commit();
+        boolean saved = c.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+                .putString(KEY, st.toString())
+                .putString("widget.paper", widgetPaper(c, res.account))
+                .commit();
+        if (!saved) return;
+        if (!lines.isEmpty()) notify(c, lines);
         TradingWidget.renderAll(c);
-        notify(c, lines);
     }
 
     /** Same shape as widgetPaper() in src/lib/native.ts, keeping the labels the app gave each symbol. */
@@ -213,7 +210,7 @@ final class StrategyCheck {
 
     private static void notify(Context c, List<String> lines) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null) return;
+        if (nm == null || (Build.VERSION.SDK_INT >= 24 && !nm.areNotificationsEnabled())) return;
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel = new NotificationChannel(CHANNEL, "Paper strategies", NotificationManager.IMPORTANCE_DEFAULT);
             channel.setDescription("Target-price sales and rebalances made in the paper account");

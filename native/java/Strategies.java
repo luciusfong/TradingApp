@@ -70,6 +70,7 @@ final class Strategies {
     }
 
     static final class Fired {
+        int filledOrders;
         String ruleId, text;
         boolean ok;
         long time;
@@ -266,6 +267,7 @@ final class Strategies {
                 try {
                     account = applyOrder(account, r.symbol, false, hit.qty, hit.price, now, prices);
                     f.ok = true;
+                    f.filledOrders = 1;
                     f.text = "Sold " + hit.qty + " " + r.symbol + " at " + toFixed(hit.price, 2) + ": " + hit.why + ".";
                 } catch (RuntimeException e) {
                     f.ok = false;
@@ -291,6 +293,7 @@ final class Strategies {
                 Fired f = new Fired();
                 f.ruleId = r.id;
                 f.ok = true;
+                f.filledOrders = done;
                 f.time = now;
                 f.text = done > 0 ? "Rebalanced with " + done + " " + (done == 1 ? "order" : "orders") + " (largest drift was " + toFixed(plan.drift, 1) + " points)."
                         : "Rebalance checked: already on target.";
