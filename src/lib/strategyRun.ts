@@ -28,10 +28,12 @@ export async function checkStrategies(finnhubKey: string, manual?: string): Prom
     const prices = await priceSymbols(acct, want, finnhubKey);
 
     const out = runRules(acct, rules, prices, Date.now(), manual);
-    if (!out.fired.length) return before;
+    if (!out.changed && !out.fired.length) return before;
+    // Trailing highs and lows are saved even when nothing filled.
+    saveRules(out.rules);
+    if (!out.fired.length) { window.dispatchEvent(new Event(PAPER_EVENT)); return before; }
     savePaper(out.account);
     syncWidgetPaper(out.account);
-    saveRules(out.rules);
     saveLog([...out.fired, ...loadLog()]);
     window.dispatchEvent(new Event(PAPER_EVENT));
     return [...before, ...out.fired];

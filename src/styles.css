@@ -319,3 +319,27 @@ div.qrow { cursor: default; }
 .signin { display: grid; gap: 8px; padding: 4px 18px 10px; }
 .signin .btn[aria-disabled='true'] { opacity: 0.55; }
 .signin .help { margin: 2px 0 0; }
+
+/* Strategy orders and rebalance bands */
+.wform.card { justify-items: stretch; }
+.wform .seg, .wform .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wform .seg button, .wform .chips button { padding: 7px 12px; font-size: 13px; font-weight: 600; color: var(--ink-2); border: 1px solid var(--rule); border-radius: 999px; }
+.wform .seg button[aria-pressed='true'], .wform .chips button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.wform .seg.small button { padding: 7px 10px; }
+.wform .inline { display: flex; gap: 8px; align-items: center; }
+.wform .inline input { flex: 1; }
+.weight-row { display: grid; grid-template-columns: 76px 1fr 56px auto; gap: 8px; align-items: center; }
+.weight-row input[type='range'], .band-slider input[type='range'] { padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.band-slider { display: grid; gap: 4px; font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+.band-slider input[type='range'] { width: 100%; height: 28px; }
+.bands { display: grid; gap: 6px; margin-top: 8px; }
+.band-row { display: grid; grid-template-columns: 52px 1fr 48px; gap: 8px; align-items: center; font-size: 12px; }
+.band-sym { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.band-val { text-align: right; color: var(--ink-2); }
+.band-track { position: relative; height: 14px; background: var(--rule); border-radius: 7px; }
+.band-track i { position: absolute; top: 0; bottom: 0; display: block; }
+.band-zone { background: var(--pos-wash); border: 1px solid var(--accent); border-radius: 7px; box-sizing: border-box; }
+.band-target { width: 2px; margin-left: -1px; background: var(--accent); }
+.band-now { width: 10px; height: 10px; top: 2px !important; margin-left: -5px; border-radius: 50%; background: var(--ink); }
+.band-now.out { background: var(--neg); }
+.trade.rule > span:first-child { flex: 1; min-width: 0; white-space: normal; }

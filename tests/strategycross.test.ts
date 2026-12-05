@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { newAccount, type Account } from '../src/lib/paper';
-import { runRules, type Rule } from '../src/lib/strategy';
+import { isTrailing, runRules, type OrderType, type Rule } from '../src/lib/strategy';
 
 const FIXTURE = 'native/test/strategy-fixture.txt';
 const SYMS = ['AAA', 'BBB', 'CCC', 'DDD', 'FUT'];
@@ -33,12 +33,23 @@ function build(seed: number) {
     else if (roll < 0.65) a.positions[s] = { qty: -(1 + Math.floor(r() * 40)), avgCost: px(base[s] * 0.8, base[s] * 1.2) };
   }
   const rules: Rule[] = [];
-  const n = 1 + Math.floor(r() * 3);
+  const n = 1 + Math.floor(r() * 4);
+  const TYPES: OrderType[] = ['limit', 'market', 'trailLimit', 'trailMarket'];
   for (let i = 0; i < n; i++) {
     const s = pick(SYMS.slice(0, 4));
-    const tp = r() < 0.7 ? px(base[s] * 1.0, base[s] * 1.15) : null;
-    const sl = r() < 0.6 || tp === null ? px(base[s] * 0.85, base[s] * 1.0) : null;
-    rules.push({ id: `p${i}`, kind: 'price', symbol: s, takeProfit: tp, stopLoss: sl, qty: r() < 0.5 ? null : 1 + Math.floor(r() * 60), on: r() < 0.9, created: 0 });
+    const type = pick(TYPES);
+    const sell = r() < 0.7;
+    const trailPct = r() < 0.5;
+    const up = (sell ? type === 'limit' : type === 'market') ? 1 : -1; // limits sell above and buy below; stops the other way
+    rules.push({
+      id: `o${i}`, kind: 'order', symbol: s, side: sell ? 'sell' : 'buy', type,
+      qty: sell && r() < 0.5 ? null : 1 + Math.floor(r() * 60),
+      price: isTrailing(type) ? null : px(base[s] * (1 + up * 0.0), base[s] * (1 + up * 0.15)),
+      trail: isTrailing(type) ? (trailPct ? pick([2, 5, 8, 12.5]) : px(base[s] * 0.02, base[s] * 0.12)) : null,
+      trailPct, offset: type === 'trailLimit' ? px(0, base[s] * 0.05) : null,
+      ...(r() < 0.25 ? { group: 'g' } : {}),
+      on: r() < 0.9, created: 0,
+    });
   }
   if (r() < 0.7) {
     const k = 1 + Math.floor(r() * 4);
@@ -72,7 +83,7 @@ function fixture(): string {
     out.push(`CASE ${c}`, `ACCT ${n(a.start)} ${n(a.cash)} ${n(a.realized)}`);
     for (const [s, p] of Object.entries(a.positions)) out.push(`POS ${s} ${n(p.qty)} ${n(p.avgCost)} ${n(p.mult ?? 1)} ${p.future ? 1 : 0}`);
     for (const r of rules) {
-      if (r.kind === 'price') out.push(`PRULE ${r.id} ${r.symbol} ${n(r.takeProfit)} ${n(r.stopLoss)} ${n(r.qty)} ${r.on ? 1 : 0}`);
+      if (r.kind === 'order') out.push(`ORULE ${r.id} ${r.symbol} ${r.side} ${r.type} ${n(r.qty)} ${n(r.price)} ${n(r.trail)} ${r.trailPct ? 1 : 0} ${n(r.offset)} ${r.group ?? '-'} ${r.on ? 1 : 0}`);
       else out.push(`RRULE ${r.id} ${n(r.drift)} ${r.auto ? 1 : 0} ${r.on ? 1 : 0} ${r.targets.map((t) => `${t.symbol}:${n(t.weight)}`).join(',')}`);
     }
     for (const st of steps) {
@@ -81,7 +92,7 @@ function fixture(): string {
       rules = res.rules;
       out.push(`STEP ${st.time} ${Object.entries(st.prices).map(([s, p]) => `${s}=${n(p)}`).join(',') || '-'}`);
       out.push(`WANT ${n(a.cash)} ${n(a.realized)} ${Object.entries(a.positions).map(([s, p]) => `${s}:${n(p.qty)}:${n(p.avgCost)}`).join('|') || '-'} `
-        + `${rules.map((r) => `${r.id}:${r.on ? 1 : 0}:${r.kind === 'rebalance' ? n(r.last) : '-'}`).join('|') || '-'} `
+        + `${rules.map((r) => `${r.id}:${r.on ? 1 : 0}:${r.kind === 'rebalance' ? n(r.last) : `${n(r.peak)}:${n(r.limit)}`}`).join('|') || '-'} `
         + `${res.fired.map((f) => `${f.ruleId}:${f.ok ? 1 : 0}`).join('|') || '-'} ${a.trades.length}`);
       for (const f of res.fired) if (f.ok) out.push(`TEXT ${f.text}`);
     }
@@ -98,7 +109,7 @@ describe('background strategy fixture', () => {
     const fills = (text.match(/^TEXT /gm) || []).length;
     expect(fills).toBeGreaterThan(100); // the cases exercise both rule kinds
     expect(text).toMatch(/^TEXT Rebalanced with/m);
-    expect(text).toMatch(/^TEXT Sold .*reached target/m);
-    expect(text).toMatch(/^TEXT Sold .*fell to stop/m);
+    for (const why of ['rose to limit', 'fell to stop', 'hit trailing stop', 'trailing stop triggered, limit']) expect(text).toMatch(new RegExp(`^TEXT Sold .*${why}`, 'm'));
+    for (const why of ['fell to limit', 'rose to stop', 'hit trailing stop', 'trailing stop triggered, limit']) expect(text).toMatch(new RegExp(`^TEXT Bought .*${why}`, 'm'));
   });
 });

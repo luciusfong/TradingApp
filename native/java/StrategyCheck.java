@@ -103,14 +103,23 @@ final class StrategyCheck {
             Strategies.Rule r = new Strategies.Rule();
             r.id = j.optString("id");
             r.on = j.optBoolean("on", false);
-            r.price = "price".equals(j.optString("kind"));
-            if (r.price) {
+            String kind = j.optString("kind");
+            if ("order".equals(kind)) {
+                r.kind = Strategies.ORDER;
                 r.symbol = j.optString("symbol");
-                r.takeProfit = optNum(j, "takeProfit");
-                r.stopLoss = optNum(j, "stopLoss");
+                r.sell = "sell".equals(j.optString("side"));
+                r.type = j.optString("type", Strategies.LIMIT);
                 Double q = optNum(j, "qty");
                 r.qty = q == null ? null : q.intValue();
-            } else {
+                r.price = optNum(j, "price");
+                r.trail = optNum(j, "trail");
+                r.trailPct = j.optBoolean("trailPct", false);
+                r.offset = optNum(j, "offset");
+                r.peak = optNum(j, "peak");
+                r.limit = optNum(j, "limit");
+                r.group = j.has("group") && !j.isNull("group") ? j.optString("group") : null;
+            } else if ("rebalance".equals(kind)) {
+                r.kind = Strategies.REBALANCE;
                 r.drift = j.optDouble("drift", 5);
                 r.auto = j.optBoolean("auto", false);
                 r.last = j.has("last") && !j.isNull("last") ? j.optLong("last") : null;
@@ -121,6 +130,7 @@ final class StrategyCheck {
                     r.weights.add(x.optDouble("weight", 0));
                 }
             }
+            // Rules saved by an older app version (kind "price") are left for the app to convert.
             rules.add(r);
         }
 
@@ -141,7 +151,7 @@ final class StrategyCheck {
 
         long now = System.currentTimeMillis();
         Strategies.Result res = Strategies.run(acct, rules, prices, now);
-        if (res.fired.isEmpty()) return;
+        if (!res.changed && res.fired.isEmpty()) return;
 
         // The app may have opened, or changed the rules, while prices were loading.
         JSONObject latest = state(c);
@@ -174,9 +184,14 @@ final class StrategyCheck {
 
         for (int i = 0; i < rulesJson.length(); i++) {
             JSONObject j = rulesJson.getJSONObject(i);
-            Strategies.Rule r = rules.get(i);
+            Strategies.Rule r = res.rules.get(i);
+            if (r.kind == Strategies.SKIP) continue;
             j.put("on", r.on);
-            if (!r.price && r.last != null) j.put("last", r.last);
+            if (r.kind == Strategies.REBALANCE && r.last != null) j.put("last", r.last);
+            if (r.kind == Strategies.ORDER) {
+                if (r.peak != null) j.put("peak", r.peak);
+                if (r.limit != null) j.put("limit", r.limit);
+            }
         }
         JSONArray log = new JSONArray();
         List<String> lines = new ArrayList<>();

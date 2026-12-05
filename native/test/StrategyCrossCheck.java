@@ -16,6 +16,8 @@ import java.util.Map;
  */
 public final class StrategyCrossCheck {
     private static Double num(String s) { return s.equals("-") ? null : Double.parseDouble(s); }
+    /** String(number) as JavaScript writes it, for the decimals in the fixture. */
+    private static String js(double v) { return Strategies.jsNum(v); }
     private static boolean same(double a, double b) { return Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)); }
 
     public static void main(String[] args) throws Exception {
@@ -40,16 +42,18 @@ public final class StrategyCrossCheck {
                 case "POS":
                     acct.positions.put(t[1], new Strategies.Pos(num(t[2]), num(t[3]), num(t[4]), t[5].equals("1")));
                     break;
-                case "PRULE": {
+                case "ORULE": {
                     Strategies.Rule r = new Strategies.Rule();
-                    r.id = t[1]; r.price = true; r.symbol = t[2]; r.takeProfit = num(t[3]); r.stopLoss = num(t[4]);
-                    Double q = num(t[5]); r.qty = q == null ? null : q.intValue(); r.on = t[6].equals("1");
+                    r.id = t[1]; r.kind = Strategies.ORDER; r.symbol = t[2]; r.sell = t[3].equals("sell"); r.type = t[4];
+                    Double q = num(t[5]); r.qty = q == null ? null : q.intValue();
+                    r.price = num(t[6]); r.trail = num(t[7]); r.trailPct = t[8].equals("1"); r.offset = num(t[9]);
+                    r.group = t[10].equals("-") ? null : t[10]; r.on = t[11].equals("1");
                     rules.add(r);
                     break;
                 }
                 case "RRULE": {
                     Strategies.Rule r = new Strategies.Rule();
-                    r.id = t[1]; r.price = false; r.drift = num(t[2]); r.auto = t[3].equals("1"); r.on = t[4].equals("1");
+                    r.id = t[1]; r.kind = Strategies.REBALANCE; r.drift = num(t[2]); r.auto = t[3].equals("1"); r.on = t[4].equals("1");
                     for (String sw : t[5].split(",")) { String[] p = sw.split(":"); r.symbols.add(p[0]); r.weights.add(num(p[1])); }
                     rules.add(r);
                     break;
@@ -85,7 +89,9 @@ public final class StrategyCrossCheck {
                     StringBuilder rs = new StringBuilder();
                     for (Strategies.Rule r : rules) {
                         if (rs.length() > 0) rs.append('|');
-                        rs.append(r.id).append(':').append(r.on ? 1 : 0).append(':').append(!r.price && r.last != null ? Long.toString(r.last) : "-");
+                        rs.append(r.id).append(':').append(r.on ? 1 : 0).append(':');
+                        if (r.kind == Strategies.REBALANCE) rs.append(r.last != null ? Long.toString(r.last) : "-");
+                        else rs.append(r.peak == null ? "-" : js(r.peak)).append(':').append(r.limit == null ? "-" : js(r.limit));
                     }
                     if (!rs.toString().equals(t[4])) errs.add("rules " + rs + " vs " + t[4]);
                     StringBuilder fs = new StringBuilder();

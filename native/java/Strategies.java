@@ -10,11 +10,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The paper strategies (sell at a target price, rebalance) in Java, so the background
+ * The paper strategies (conditional orders: limit, stop market, trailing stop limit and
+ * trailing stop market; rebalancing within a band) in Java, so the background
  * job can run them while the app is closed. Plain Java with no Android classes.
  *
  * It must match src/lib/paper.ts (applyOrder, breakdown) and src/lib/strategy.ts
- * (priceOrder, rebalancePlan, runRules) operation for operation, so both give the same
+ * (checkOrder, trailStop, rebalancePlan, runRules) operation for operation, so both give the same
  * fills to the cent. native/test/StrategyCrossCheck.java checks that against cases
  * written by tests/strategycross.test.ts (npm run test:native).
  */
@@ -53,20 +54,32 @@ final class Strategies {
         }
     }
 
+    static final int SKIP = 0, ORDER = 1, REBALANCE = 2;
+    static final String LIMIT = "limit", MARKET = "market", TRAIL_LIMIT = "trailLimit", TRAIL_MARKET = "trailMarket";
+
     static final class Rule {
         String id;
-        boolean price; // true: target price; false: rebalance
+        int kind = SKIP; // SKIP: a kind this job does not run, kept as it is
         boolean on;
-        // target price
-        String symbol;
-        Double takeProfit, stopLoss;
+        // conditional order
+        String symbol, type = LIMIT, group;
+        boolean sell, trailPct;
         Integer qty;
+        Double price, trail, offset, peak, limit;
         // rebalance
         List<String> symbols = new ArrayList<>();
         List<Double> weights = new ArrayList<>();
         double drift;
         boolean auto;
         Long last;
+
+        Rule copy() {
+            Rule r = new Rule();
+            r.id = id; r.kind = kind; r.on = on; r.symbol = symbol; r.type = type; r.group = group; r.sell = sell; r.trailPct = trailPct;
+            r.qty = qty; r.price = price; r.trail = trail; r.offset = offset; r.peak = peak; r.limit = limit;
+            r.symbols = symbols; r.weights = weights; r.drift = drift; r.auto = auto; r.last = last;
+            return r;
+        }
     }
 
     static final class Fired {
@@ -80,6 +93,7 @@ final class Strategies {
         Account account;
         List<Rule> rules;
         List<Fired> fired = new ArrayList<>();
+        boolean changed; // a rule's state moved (trailing high or low, a fill), even if nothing filled
     }
 
     // ---------- Helpers matching JavaScript ----------
@@ -171,20 +185,56 @@ final class Strategies {
         return next;
     }
 
-    // ---------- priceOrder() ----------
+    // ---------- checkOrder() ----------
+
+    static boolean trailing(String type) { return TRAIL_LIMIT.equals(type) || TRAIL_MARKET.equals(type); }
+
+    static double trailStop(Rule r, double peak) {
+        double t = r.trail == null ? 0 : r.trail;
+        double dist = r.trailPct ? (peak * t) / 100 : t;
+        return cents(r.sell ? peak - dist : peak + dist);
+    }
 
     static final class Hit { int qty; double price; String why; }
 
-    static Hit priceOrder(Rule r, Account a, Double price) {
+    /** Updates r's trailing state in place; returns the order to place, or null. */
+    static Hit checkOrder(Rule r, Account a, Double price) {
+        if (!r.on || price == null || !(price > 0)) return null;
         Pos held = a.positions.get(r.symbol);
-        if (!r.on || held == null || held.qty <= 0 || held.future || price == null || !(price > 0)) return null;
-        boolean hitTp = r.takeProfit != null && price >= r.takeProfit;
-        boolean hitSl = r.stopLoss != null && price <= r.stopLoss;
-        if (!hitTp && !hitSl) return null;
+        double longQty = held != null && !held.future && held.qty > 0 ? held.qty : 0;
+        if (r.sell && longQty == 0) return null;
+        boolean hit = false;
+        String why = "";
+        if (LIMIT.equals(r.type)) {
+            hit = r.price != null && (r.sell ? price >= r.price : price <= r.price);
+            why = (r.sell ? "rose" : "fell") + " to limit " + (r.price == null ? "null" : jsNum(r.price));
+        } else if (MARKET.equals(r.type)) {
+            hit = r.price != null && (r.sell ? price <= r.price : price >= r.price);
+            why = (r.sell ? "fell" : "rose") + " to stop " + (r.price == null ? "null" : jsNum(r.price));
+        } else {
+            if (r.limit == null) {
+                double peak = r.peak == null ? price : r.sell ? Math.max(r.peak, price) : Math.min(r.peak, price);
+                r.peak = peak;
+                double stop = trailStop(r, peak);
+                boolean triggered = r.sell ? price <= stop : price >= stop;
+                double off = r.offset == null ? 0 : r.offset;
+                if (triggered && TRAIL_MARKET.equals(r.type)) {
+                    hit = true;
+                    why = "hit trailing stop " + toFixed(stop, 2);
+                } else if (triggered) {
+                    r.limit = cents(r.sell ? stop - off : stop + off);
+                }
+            }
+            if (TRAIL_LIMIT.equals(r.type) && r.limit != null) {
+                hit = r.sell ? price >= r.limit : price <= r.limit;
+                why = "trailing stop triggered, limit " + toFixed(r.limit, 2);
+            }
+        }
+        if (!hit) return null;
         Hit h = new Hit();
-        h.qty = (int) Math.min(held.qty, r.qty != null ? r.qty : held.qty);
+        h.qty = r.sell ? (int) Math.min(longQty, r.qty != null ? r.qty : longQty) : (r.qty == null ? 0 : r.qty);
         h.price = price;
-        h.why = hitTp ? "reached target " + jsNum(r.takeProfit) : "fell to stop " + jsNum(r.stopLoss);
+        h.why = why;
         return h;
     }
 
@@ -247,8 +297,8 @@ final class Strategies {
         Set<String> out = new LinkedHashSet<>();
         for (Rule r : rules) {
             if (!r.on) continue;
-            if (r.price) out.add(r.symbol);
-            else out.addAll(r.symbols);
+            if (r.kind == ORDER) out.add(r.symbol);
+            else if (r.kind == REBALANCE) out.addAll(r.symbols);
         }
         return out;
     }
@@ -256,26 +306,34 @@ final class Strategies {
     static Result run(Account start, List<Rule> rules, Map<String, Double> prices, long now) {
         Result res = new Result();
         Account account = start;
-        res.rules = rules;
-        for (Rule r : rules) {
-            if (r.price) {
-                Hit hit = priceOrder(r, account, prices.get(r.symbol));
+        List<Rule> next = new ArrayList<>();
+        for (Rule r : rules) next.add(r.copy());
+        res.rules = next;
+        for (int i = 0; i < next.size(); i++) {
+            Rule r = next.get(i);
+            if (r.kind == ORDER) {
+                Double peak0 = r.peak, limit0 = r.limit;
+                Hit hit = checkOrder(r, account, prices.get(r.symbol));
+                if (!java.util.Objects.equals(peak0, r.peak) || !java.util.Objects.equals(limit0, r.limit)) res.changed = true;
                 if (hit == null) continue;
                 Fired f = new Fired();
                 f.ruleId = r.id;
                 f.time = now;
                 try {
-                    account = applyOrder(account, r.symbol, false, hit.qty, hit.price, now, prices);
+                    account = applyOrder(account, r.symbol, !r.sell, hit.qty, hit.price, now, prices);
                     f.ok = true;
                     f.filledOrders = 1;
-                    f.text = "Sold " + hit.qty + " " + r.symbol + " at " + toFixed(hit.price, 2) + ": " + hit.why + ".";
+                    f.text = (r.sell ? "Sold " : "Bought ") + hit.qty + " " + r.symbol + " at " + toFixed(hit.price, 2) + ": " + hit.why + ".";
                 } catch (RuntimeException e) {
                     f.ok = false;
-                    f.text = r.symbol + " " + hit.why + ", but the sale failed: " + e.getMessage();
+                    f.text = r.symbol + " " + hit.why + ", but the " + (r.sell ? "sale" : "purchase") + " failed: " + e.getMessage();
                 }
-                r.on = false; // a target fires once
+                // An order fires once; others in its group are cancelled.
+                r.on = false;
+                if (r.group != null) for (Rule x : next) if (x != r && x.kind == ORDER && r.group.equals(x.group)) x.on = false;
+                res.changed = true;
                 res.fired.add(f);
-            } else {
+            } else if (r.kind == REBALANCE) {
                 if (!r.on) continue;
                 Plan plan = rebalancePlan(account, r.symbols, r.weights, prices);
                 if (!(r.auto && plan.drift >= r.drift)) continue;
@@ -290,6 +348,7 @@ final class Strategies {
                     }
                 }
                 r.last = now;
+                res.changed = true;
                 Fired f = new Fired();
                 f.ruleId = r.id;
                 f.ok = true;

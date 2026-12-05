@@ -693,7 +693,7 @@ describe('Wise deposit details', () => {
   });
 });
 
-import { priceOrder, rebalancePlan, runRules, type PriceRule, type RebalanceRule } from '../src/lib/strategy';
+import { checkOrder, migrateRules, rebalancePlan, runRules, trailStop, type OrderRule, type RebalanceRule } from '../src/lib/strategy';
 
 describe('strategies', () => {
   const base = () => {
@@ -702,18 +702,65 @@ describe('strategies', () => {
     a = applyOrder(a, { symbol: 'MSFT', side: 'buy', qty: 50, price: 400 });
     return a; // 20,000 + 20,000 invested, 60,000 cash
   };
-  const pr = (o: Partial<PriceRule>): PriceRule => ({ id: 'p', kind: 'price', symbol: 'AAPL', takeProfit: 250, stopLoss: 180, qty: null, on: true, created: 0, ...o });
-  it('sells at the target or the stop, once', () => {
+  const or = (o: Partial<OrderRule>): OrderRule => ({ id: 'o', kind: 'order', symbol: 'AAPL', side: 'sell', type: 'limit', qty: null, price: 250, trail: null, trailPct: false, offset: null, on: true, created: 0, ...o });
+  it('fills limit orders at the limit or better, once', () => {
     const a = base();
-    expect(priceOrder(pr({}), a, 240)).toBeNull();
-    expect(priceOrder(pr({}), a, 251)!.order).toEqual({ symbol: 'AAPL', side: 'sell', qty: 100, price: 251 });
-    expect(priceOrder(pr({ qty: 30 }), a, 179)!.why).toMatch(/stop/);
-    expect(priceOrder(pr({ symbol: 'TSLA' }), a, 999)).toBeNull();
-    const r = runRules(a, [pr({ qty: 40 })], { AAPL: 260, MSFT: 400 }, 1);
+    expect(checkOrder(or({}), a, 240).order).toBeUndefined();
+    expect(checkOrder(or({}), a, 251).order).toEqual({ symbol: 'AAPL', side: 'sell', qty: 100, price: 251 });
+    expect(checkOrder(or({ symbol: 'TSLA' }), a, 999).order).toBeUndefined(); // nothing to sell
+    expect(checkOrder(or({ side: 'buy', symbol: 'NVDA', qty: 10, price: 100 }), a, 99).order).toMatchObject({ side: 'buy', qty: 10, price: 99 });
+    const r = runRules(a, [or({ qty: 40 })], { AAPL: 260, MSFT: 400 }, 1);
     expect(r.account.positions.AAPL.qty).toBe(60);
     expect(r.account.realized).toBe(2400);
+    expect(r.fired[0].text).toBe('Sold 40 AAPL at 260.00: rose to limit 250.');
     expect(r.rules[0].on).toBe(false);
     expect(runRules(r.account, r.rules, { AAPL: 270 }, 2).fired).toEqual([]);
+  });
+  it('triggers stop (market) orders the other way', () => {
+    const a = base();
+    expect(checkOrder(or({ type: 'market', price: 180 }), a, 181).order).toBeUndefined();
+    expect(checkOrder(or({ type: 'market', price: 180 }), a, 179).why).toBe('fell to stop 180');
+    expect(checkOrder(or({ type: 'market', side: 'buy', qty: 5, price: 300 }), a, 301).why).toBe('rose to stop 300');
+  });
+  it('trails a stop behind the best price', () => {
+    const a = base();
+    let r = or({ type: 'trailMarket', price: null, trail: 10, trailPct: true });
+    for (const p of [200, 220, 210]) { const c = checkOrder(r, a, p); expect(c.order).toBeUndefined(); r = c.rule; }
+    expect(r.peak).toBe(220);
+    expect(trailStop(r, 220)).toBe(198);
+    const hit = checkOrder(r, a, 197.5);
+    expect(hit.why).toBe('hit trailing stop 198.00');
+    // A buy trails the low, by dollars.
+    let b = or({ side: 'buy', qty: 3, type: 'trailMarket', price: null, trail: 5 });
+    b = checkOrder(b, a, 100).rule; b = checkOrder(b, a, 90).rule;
+    expect(checkOrder(b, a, 94).order).toBeUndefined();
+    expect(checkOrder(b, a, 95.5).order).toMatchObject({ side: 'buy', qty: 3 });
+  });
+  it('sets a limit when a trailing stop limit triggers, and waits after a gap', () => {
+    const a = base();
+    let r = or({ type: 'trailLimit', price: null, trail: 10, offset: 2 });
+    r = checkOrder(r, a, 220).rule;
+    const gap = checkOrder(r, a, 205); // stop 210, limit 208: the price is already below it
+    expect(gap.order).toBeUndefined();
+    expect(gap.rule.limit).toBe(208);
+    expect(checkOrder(gap.rule, a, 207).order).toBeUndefined();
+    expect(checkOrder(gap.rule, a, 208.5).why).toBe('trailing stop triggered, limit 208.00');
+    expect(checkOrder(r, a, 209).order).toMatchObject({ price: 209 }); // within the limit straight away
+  });
+  it('cancels the rest of a one-cancels-other group', () => {
+    const a = base();
+    const rules = [or({ id: 'tp', group: 'g' }), or({ id: 'sl', type: 'market', price: 180, group: 'g' })];
+    const r = runRules(a, rules, { AAPL: 170, MSFT: 400 }, 1);
+    expect(r.fired.map((f) => f.ruleId)).toEqual(['sl']);
+    expect(r.rules.map((x) => x.on)).toEqual([false, false]);
+  });
+  it('turns old target-price rules into a limit and a stop that cancel each other', () => {
+    const m = migrateRules([{ id: 'p', kind: 'price', symbol: 'AAPL', takeProfit: 250, stopLoss: 180, qty: 5, on: true, created: 3 }, { id: 'q', kind: 'price', symbol: 'MSFT', takeProfit: null, stopLoss: 300, qty: null, on: false, created: 0 }]);
+    expect(m).toEqual([
+      { id: 'pt', kind: 'order', symbol: 'AAPL', side: 'sell', type: 'limit', price: 250, qty: 5, trail: null, trailPct: false, offset: null, group: 'p', on: true, created: 3 },
+      { id: 'ps', kind: 'order', symbol: 'AAPL', side: 'sell', type: 'market', price: 180, qty: 5, trail: null, trailPct: false, offset: null, group: 'p', on: true, created: 3 },
+      { id: 'qs', kind: 'order', symbol: 'MSFT', side: 'sell', type: 'market', price: 300, qty: null, trail: null, trailPct: false, offset: null, on: false, created: 0 },
+    ]);
   });
   it('plans whole-share rebalancing within the cash available', () => {
     const a = base();
