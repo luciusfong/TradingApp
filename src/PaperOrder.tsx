@@ -4,6 +4,7 @@ import { getQuote } from './lib/market';
 import { orderSize, type OrderSizeMode } from './lib/orderSize';
 import type { Account, Order } from './lib/paper';
 import { CATALOG, LARGE_CAPS, cleanSymbol, holdingFor, isFuture, labelOf, type Holding } from './lib/store';
+import { TickerInput } from './TickerInput';
 
 const usd = (value: number, digits = 2) => value.toLocaleString('en-US', {
   style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: digits,
@@ -17,15 +18,14 @@ type Props = {
 };
 
 export function PaperOrder({ list, positions, finnhubKey, onFill }: Props) {
-  const [selection, setSelection] = useState('');
-  const [custom, setCustom] = useState('');
+  const [ticker, setTicker] = useState('');
   const [mode, setMode] = useState<OrderSizeMode>('quantity');
   const [input, setInput] = useState('');
   const [quote, setQuote] = useState<{ symbol: string; price?: number; error?: string } | null>(null);
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const symbol = selection === 'custom' ? cleanSymbol(custom) : selection;
+  const symbol = cleanSymbol(ticker);
   const holding = holdingFor(symbol);
   const future = positions[symbol]?.future ?? isFuture(symbol);
   const contractSize = positions[symbol]?.mult ?? holding.mult;
@@ -35,8 +35,9 @@ export function PaperOrder({ list, positions, finnhubKey, onFill }: Props) {
   const selectedQuote = quote?.symbol === symbol ? quote : null;
   const price = selectedQuote?.price;
   const size = price ? orderSize(mode, input, price, multiplier) : null;
-  const symbols = [...new Set([...list.map(h => h.symbol), ...Object.keys(positions), ...LARGE_CAPS, ...Object.keys(CATALOG)])]
-    .filter(s => !isFuture(s) || holdingFor(s).mult || positions[s]?.mult);
+  const choices = [...new Set([...list.map(h => h.symbol), ...Object.keys(positions), ...LARGE_CAPS, ...Object.keys(CATALOG)])]
+    .filter(s => !isFuture(s) || holdingFor(s).mult || positions[s]?.mult)
+    .map(s => list.find(h => h.symbol === s) ?? holdingFor(s));
 
   useEffect(() => {
     if (!symbol || !supported) return;
@@ -76,17 +77,7 @@ export function PaperOrder({ list, positions, finnhubKey, onFill }: Props) {
     <>
       <div className="section-h"><h2>Paper order</h2><span className="hint">Fills at the latest quote</span></div>
       <fieldset className="order" disabled={busy} aria-label="Paper order">
-        <label>Ticker
-          <select value={selection} onChange={e => { setSelection(e.target.value); setMessage(''); }}>
-            <option value="">Select ticker</option>
-            {symbols.map(s => {
-              const h = list.find(item => item.symbol === s) ?? holdingFor(s);
-              return <option key={s} value={s}>{labelOf(h)}{h.name ? ` · ${h.name}` : ''}</option>;
-            })}
-            <option value="custom">Enter another ticker…</option>
-          </select>
-        </label>
-        {selection === 'custom' && <input aria-label="Custom ticker" placeholder="Ticker symbol" value={custom} onChange={e => { setCustom(e.target.value); setMessage(''); }} autoCapitalize="characters" autoCorrect="off" spellCheck={false} />}
+        <TickerInput value={ticker} choices={choices} onChange={value => { setTicker(value); setMessage(''); }} />
         <div className="order-size">
           <label>Size by
             <select value={mode} onChange={e => { setMode(e.target.value === 'amount' ? 'amount' : 'quantity'); setInput(''); setMessage(''); }}>
