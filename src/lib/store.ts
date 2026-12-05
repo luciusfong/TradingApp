@@ -32,6 +32,7 @@ export interface Settings {
   ibkrUrl: string; // address of the IBKR Client Portal Gateway
   bgStrategies: boolean; // run paper strategies in the background
   currency: string; // also show prices in this currency; empty for off
+  autoRoll: boolean; // roll paper futures into the next contract before expiry; off closes them instead
 }
 export const CURRENCIES: [string, string][] = [
   ['MYR', 'Malaysian ringgit'], ['SGD', 'Singapore dollar'], ['USD', 'US dollar'], ['EUR', 'Euro'], ['GBP', 'British pound'],
@@ -65,7 +66,7 @@ export function loadWatchlist(): Holding[] {
   return list;
 }
 export const saveWatchlist = (w: Holding[]) => write('ta.watchlist', w);
-export const loadSettings = () => ({ finnhubKey: '', hideLowValue: true, showInfo: false, notify: false, ibkrUrl: '', currency: '', bgStrategies: true, ...read<Partial<Settings>>('ta.settings', {}) });
+export const loadSettings = () => ({ finnhubKey: '', hideLowValue: true, showInfo: false, notify: false, ibkrUrl: '', currency: '', bgStrategies: true, autoRoll: true, ...read<Partial<Settings>>('ta.settings', {}) });
 export const saveSettings = (s: Settings) => write('ta.settings', s);
 
 export function cleanSymbol(input: string): string {

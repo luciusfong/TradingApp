@@ -619,6 +619,13 @@ function SettingsView({ settings, onChange, wise, onWise }: { settings: Settings
       </label>
       <label className="toggle">
         <span>
+          <b>Auto-roll paper futures</b>
+          <p className="help">Moves each paper futures position into the next contract a few days before it expires or reaches first notice. Off: the position is closed on that day instead.</p>
+        </span>
+        <input type="checkbox" checked={settings.autoRoll} onChange={(e) => onChange({ ...settings, autoRoll: e.target.checked })} />
+      </label>
+      <label className="toggle">
+        <span>
           <b>Hide low-value articles</b>
           <p className="help">Stock-pick lists, "should you buy" pieces and after-the-fact explainers. They are also left out of the mood score.</p>
         </span>

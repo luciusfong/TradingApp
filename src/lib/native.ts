@@ -7,7 +7,8 @@ import { holdingFor, labelOf, type Holding } from './store';
 // The home-screen widgets and the background alert job are native Android code
 // and cannot see the webview's storage, so what they need is mirrored into
 // Capacitor Preferences, which they read. Short keys: s symbol, l label, n name,
-// q quantity (negative when short), c average cost, m contract multiplier, f futures.
+// q quantity (negative when short), c average cost, m contract multiplier, f futures,
+// y the dated futures contract held (priced instead of the continuous series).
 const put = (key: string, value: unknown) => { Preferences.set({ key, value: JSON.stringify(value) }).catch(() => { /* native side keeps its last copy */ }); };
 
 export function widgetWatchlist(list: Holding[]) {
@@ -17,7 +18,7 @@ export function widgetPaper(a: Account) {
   return {
     cash: a.cash,
     start: a.start,
-    positions: Object.entries(a.positions).map(([s, p]) => ({ s, l: labelOf(holdingFor(s)), q: p.qty, c: p.avgCost, m: p.mult ?? 1, f: !!p.future })),
+    positions: Object.entries(a.positions).map(([s, p]) => ({ s, l: labelOf(holdingFor(s)), q: p.qty, c: p.avgCost, m: p.mult ?? 1, f: !!p.future, ...(p.contract ? { y: p.contract } : {}) })),
   };
 }
 export const syncWidgetWatchlist = (list: Holding[]) => put('widget.watchlist', widgetWatchlist(list));

@@ -1,7 +1,7 @@
 // Runs the paper strategies against fresh quotes and saves the result.
 // Called when the app opens, every minute while it is open, and on demand.
-import { getQuote } from './market';
 import { syncWidgetPaper } from './native';
+import { paperUpkeep, priceSymbols } from './paperUpkeep';
 import { loadPaper, savePaper } from './store';
 import { loadLog, loadRules, ruleSymbols, runRules, saveLog, saveRules, type Fired } from './strategy';
 
@@ -15,26 +15,26 @@ export async function checkStrategies(finnhubKey: string, manual?: string): Prom
   try {
     // First take over anything the background job did while the app was closed.
     const bg = (await adoptBackground()).map((f) => ({ text: `While the app was closed: ${f.text}` }));
+    // Futures rolls, dividends and interest.
+    const kept = await paperUpkeep(finnhubKey).catch(() => []);
+    const before = [...bg, ...kept];
     const rules = loadRules();
     const symbols = ruleSymbols(rules);
-    if (!symbols.length) return bg;
-    const prices: Record<string, number> = {};
-    const res = await Promise.allSettled(symbols.map((s) => getQuote(s, finnhubKey)));
-    res.forEach((r, i) => { if (r.status === 'fulfilled') prices[symbols[i]] = r.value.price; });
-    // Other holdings are priced too, so margin checks see the whole account.
+    if (!symbols.length) return before;
+    // Held positions are priced as held (futures by their dated contract); other holdings
+    // are priced too, so margin checks see the whole account.
     const acct = loadPaper();
-    const others = Object.keys(acct.positions).filter((s) => !(s in prices));
-    const more = await Promise.allSettled(others.map((s) => getQuote(s, finnhubKey)));
-    more.forEach((r, i) => { if (r.status === 'fulfilled') prices[others[i]] = r.value.price; });
+    const want = [...new Set([...symbols, ...Object.keys(acct.positions)])];
+    const prices = await priceSymbols(acct, want, finnhubKey);
 
     const out = runRules(acct, rules, prices, Date.now(), manual);
-    if (!out.fired.length) return bg;
+    if (!out.fired.length) return before;
     savePaper(out.account);
     syncWidgetPaper(out.account);
     saveRules(out.rules);
     saveLog([...out.fired, ...loadLog()]);
     window.dispatchEvent(new Event(PAPER_EVENT));
-    return [...bg, ...out.fired];
+    return [...before, ...out.fired];
   } finally {
     running = false;
   }

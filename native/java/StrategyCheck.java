@@ -125,16 +125,17 @@ final class StrategyCheck {
         }
 
         // Price what the rules need, and the other holdings for the margin check.
+        // Futures held in a dated contract (src/lib/futures.ts) are priced from that contract.
         List<String> want = new ArrayList<>(Strategies.symbols(rules));
         for (String s : acct.positions.keySet()) if (!want.contains(s)) want.add(s);
         Map<String, Double> prices = new LinkedHashMap<>();
         for (String s : want) {
-            try {
-                double p = WidgetData.quote(s).getDouble("p");
-                if (p > 0) prices.put(s, p);
-            } catch (Exception ignored) {
-                // a missing price leaves that rule waiting
-            }
+            JSONObject held = pos == null ? null : pos.optJSONObject(s);
+            String contract = held == null ? "" : held.optString("contract", "");
+            Double p = null;
+            if (!contract.isEmpty()) p = price(contract);
+            if (p == null) p = price(s); // a missing price leaves that rule waiting
+            if (p != null) prices.put(s, p);
         }
         if (prices.isEmpty()) return;
 
@@ -147,12 +148,18 @@ final class StrategyCheck {
         if (foreground || latest == null || latest.optLong("rev", -1) != rev) return;
 
         // Write back: account, trades, rule states, activity log.
+        // Fields the job does not use (the futures contract, when a position was opened) are kept.
         JSONObject positions = new JSONObject();
         for (Map.Entry<String, Strategies.Pos> e : res.account.positions.entrySet()) {
             Strategies.Pos p = e.getValue();
+            JSONObject was = pos == null ? null : pos.optJSONObject(e.getKey());
             JSONObject o = new JSONObject().put("qty", p.qty).put("avgCost", p.avgCost);
             if (p.mult != 1) o.put("mult", p.mult);
             if (p.future) o.put("future", true);
+            boolean same = was != null && Math.signum(was.optDouble("qty", 0)) == Math.signum(p.qty);
+            if (same && was.has("contract")) o.put("contract", was.getString("contract"));
+            if (same && was.has("since")) o.put("since", was.getLong("since"));
+            if (!same) o.put("since", now);
             positions.put(e.getKey(), o);
         }
         JSONArray trades = new JSONArray();
@@ -183,15 +190,24 @@ final class StrategyCheck {
         st.put("paper", paper).put("rules", rulesJson).put("log", log).put("rev", rev + 1).put("from", "bg");
         boolean saved = c.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
                 .putString(KEY, st.toString())
-                .putString("widget.paper", widgetPaper(c, res.account))
+                .putString("widget.paper", widgetPaper(c, res.account, positions))
                 .commit();
         if (!saved) return;
         if (!lines.isEmpty()) notify(c, lines);
         TradingWidget.renderAll(c);
     }
 
+    private static Double price(String symbol) {
+        try {
+            double p = WidgetData.quote(symbol).getDouble("p");
+            return p > 0 ? p : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** Same shape as widgetPaper() in src/lib/native.ts, keeping the labels the app gave each symbol. */
-    private static String widgetPaper(Context c, Strategies.Account a) throws Exception {
+    private static String widgetPaper(Context c, Strategies.Account a, JSONObject saved) throws Exception {
         Map<String, String> labels = new LinkedHashMap<>();
         JSONObject old = WidgetData.paper(c);
         JSONArray op = old == null ? null : old.optJSONArray("positions");
@@ -203,8 +219,11 @@ final class StrategyCheck {
         for (Map.Entry<String, Strategies.Pos> e : a.positions.entrySet()) {
             Strategies.Pos p = e.getValue();
             String l = labels.get(e.getKey());
-            list.put(new JSONObject().put("s", e.getKey()).put("l", l == null || l.isEmpty() ? e.getKey() : l)
-                    .put("q", p.qty).put("c", p.avgCost).put("m", p.mult).put("f", p.future));
+            JSONObject w = new JSONObject().put("s", e.getKey()).put("l", l == null || l.isEmpty() ? e.getKey() : l)
+                    .put("q", p.qty).put("c", p.avgCost).put("m", p.mult).put("f", p.future);
+            JSONObject sp = saved.optJSONObject(e.getKey());
+            if (sp != null && sp.has("contract")) w.put("y", sp.getString("contract"));
+            list.put(w);
         }
         return new JSONObject().put("cash", a.cash).put("start", a.start).put("positions", list).toString();
     }

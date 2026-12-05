@@ -323,7 +323,7 @@ describe('paper account', () => {
     let a = newAccount();
     a = applyOrder(a, { symbol: 'AAPL', side: 'buy', qty: 10, price: 100 });
     a = applyOrder(a, { symbol: 'AAPL', side: 'buy', qty: 10, price: 120 });
-    expect(a.positions.AAPL).toEqual({ qty: 20, avgCost: 110 });
+    expect(a.positions.AAPL).toEqual({ qty: 20, avgCost: 110, since: expect.any(Number) });
     expect(a.cash).toBe(START_CASH - 2200);
     a = applyOrder(a, { symbol: 'AAPL', side: 'sell', qty: 5, price: 130 });
     expect(a.realized).toBe(100);
@@ -341,7 +341,7 @@ describe('paper account', () => {
   });
   it('sells short and buys to cover', () => {
     let a = applyOrder(newAccount(), { symbol: 'TSLA', side: 'sell', qty: 100, price: 300 });
-    expect(a.positions.TSLA).toEqual({ qty: -100, avgCost: 300 });
+    expect(a.positions.TSLA).toEqual({ qty: -100, avgCost: 300, since: expect.any(Number) });
     expect(a.cash).toBe(START_CASH + 30000);
     let b = breakdown(a, { TSLA: 270 });
     expect(b.equity).toBe(START_CASH + 3000);
@@ -355,13 +355,13 @@ describe('paper account', () => {
     // selling more than is held flips the position
     a = applyOrder(a, { symbol: 'AAPL', side: 'buy', qty: 10, price: 100 });
     a = applyOrder(a, { symbol: 'AAPL', side: 'sell', qty: 30, price: 110 });
-    expect(a.positions.AAPL).toEqual({ qty: -20, avgCost: 110 });
+    expect(a.positions.AAPL).toEqual({ qty: -20, avgCost: 110, since: expect.any(Number) });
     expect(a.realized).toBe(3100);
   });
   it('trades futures on margin with a contract multiplier', () => {
     let a = applyOrder(newAccount(), { symbol: 'ES=F', side: 'buy', qty: 2, price: 6000, mult: 50, future: true });
     expect(a.cash).toBe(START_CASH);
-    expect(a.positions['ES=F']).toEqual({ qty: 2, avgCost: 6000, mult: 50, future: true });
+    expect(a.positions['ES=F']).toEqual({ qty: 2, avgCost: 6000, mult: 50, future: true, since: expect.any(Number) });
     const b = breakdown(a, { 'ES=F': 6010 });
     expect(b.rows[0].exposure).toBe(601000);
     expect(b.rows[0].pnl).toBe(1000);

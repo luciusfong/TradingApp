@@ -35,7 +35,8 @@ final class PositionsPage extends WidgetPage {
             JSONObject p = list.optJSONObject(i);
             if (p == null) continue;
             String symbol = p.optString("s");
-            JSONObject q = quotes == null ? null : quotes.optJSONObject(symbol);
+            String y = p.optString("y", "");
+            JSONObject q = quotes == null ? null : quotes.optJSONObject(y.isEmpty() ? symbol : y);
             double cost = p.optDouble("c", 0);
             double mult = p.optDouble("m", 1);
             Pos r = new Pos();

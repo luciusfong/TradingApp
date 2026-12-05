@@ -88,8 +88,11 @@ final class WidgetData {
         if (list == null) return;
         for (int i = 0; i < list.length(); i++) {
             JSONObject o = list.optJSONObject(i);
+            // y: the dated futures contract a paper position holds, priced instead of the continuous series.
+            String y = o == null ? "" : o.optString("y", "");
             String s = o == null ? "" : o.optString("s", "");
-            if (!s.isEmpty()) out.add(s);
+            if (!y.isEmpty()) out.add(y);
+            else if (!s.isEmpty()) out.add(s);
         }
     }
 

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from './lib/http';
 import { gatewayBase, gatewayError, ibkrAccounts, ibkrPortfolio, type IbkrAccount, type LivePortfolio } from './lib/ibkr';
-import { getQuote } from './lib/market';
+import { contractLabel, parseContract } from './lib/futures';
 import { applyOrder, breakdown, newAccount, START_CASH, type Account, type Order } from './lib/paper';
 import { syncWidgetPaper } from './lib/native';
+import { priceSymbols } from './lib/paperUpkeep';
 import { holdingFor, labelOf, loadPaper, savePaper, type Holding } from './lib/store';
 import { PAPER_EVENT } from './lib/strategyRun';
 import { Strategies } from './Strategies';
@@ -46,19 +47,17 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
   pricesRef.current = prices;
   const commit = (a: Account) => { acctRef.current = a; setAcct(a); savePaper(a); syncWidgetPaper(a); };
 
-  const held = Object.keys(acct.positions).join(',');
+  // Futures are priced by the dated contract held, so a roll changes what is fetched.
+  const held = Object.entries(acct.positions).map(([s, p]) => `${s}:${p.contract ?? ''}`).join(',');
   const refresh = useCallback(async () => {
-    const symbols = held ? held.split(',') : [];
+    const a = acctRef.current;
+    const symbols = Object.keys(a.positions);
     if (!symbols.length) return;
     setLoading(true);
-    const res = await Promise.allSettled(symbols.map((s) => getQuote(s, finnhubKey)));
-    setPrices((p) => {
-      const next = { ...p };
-      res.forEach((r, i) => { if (r.status === 'fulfilled') next[symbols[i]] = r.value.price; });
-      return next;
-    });
+    const got = await priceSymbols(a, symbols, finnhubKey);
+    setPrices((p) => ({ ...p, ...got }));
     setLoading(false);
-  }, [held, finnhubKey]);
+  }, [held, finnhubKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { refresh(); }, [refresh]);
   // Strategies can change the account while this screen is open.
   useEffect(() => {
@@ -90,6 +89,7 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
           <div><dt>Buying power</dt><dd>${money(Math.max(0, b.buyingPower))}</dd></div>
           <div><dt>Open P/L</dt><dd className={tone(b.unrealized)}>{signed(b.unrealized)}</dd></div>
           <div><dt>Closed P/L</dt><dd className={tone(b.realized)}>{signed(b.realized)}</dd></div>
+          <div><dt>Dividends & interest</dt><dd className={tone(acct.incomeTotal ?? 0)}>{signed(acct.incomeTotal ?? 0)}</dd></div>
         </dl>
       </section>
 
@@ -108,10 +108,11 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
           <ul className="ledger">
             {b.rows.map((r) => {
               const h = name(r.symbol);
+              const c = r.future && acct.positions[r.symbol]?.contract ? parseContract(acct.positions[r.symbol].contract!) : null;
               return (
                 <li key={r.symbol}>
                   <button className="qrow" onClick={() => onOpen(r.symbol)}>
-                    <span className="who"><span className="sym">{labelOf(h)}</span><span className="name">{h.name}</span></span>
+                    <span className="who"><span className="sym">{labelOf(h)}</span><span className="name">{c ? contractLabel(c) : h.name}</span></span>
                     <span className="tr num">${money(r.exposure)}</span>
                     <span className="why num">
                       <b className={r.short ? 'neg' : 'pos'}>{r.short ? 'Short' : 'Long'}</b> {Math.abs(r.qty)} {r.future ? (Math.abs(r.qty) === 1 ? 'contract' : 'contracts') : Math.abs(r.qty) === 1 ? 'share' : 'shares'}
@@ -131,7 +132,7 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
         </>
       )}
 
-      <PaperOrder list={list} positions={acct.positions} finnhubKey={finnhubKey} onFill={fill} />
+      <PaperOrder list={list} positions={acct.positions} finnhubKey={finnhubKey} equity={b.equity} onFill={fill} />
 
       <Strategies acct={acct} prices={prices} finnhubKey={finnhubKey} info={info} />
 
@@ -141,8 +142,21 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
           <ul className="ledger">
             {acct.trades.slice(0, 10).map((t, i) => (
               <li key={`${t.time}-${i}`} className="trade num">
-                <span><b className={t.side === 'buy' ? 'pos' : 'neg'}>{t.side === 'buy' ? 'Buy' : 'Sell'}</b> {t.qty} {labelOf(name(t.symbol))} at {money(t.price)}</span>
+                <span><b className={t.side === 'buy' ? 'pos' : 'neg'}>{t.side === 'buy' ? 'Buy' : 'Sell'}</b> {t.qty} {labelOf(name(t.symbol))} at {money(t.price)}{t.note ? ` · ${t.note}` : ''}</span>
                 <span className="flat">{t.pnl !== undefined && <span className={tone(t.pnl)}>{signed(t.pnl)} </span>}{when(t.time)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {(acct.income?.length ?? 0) > 0 && (
+        <>
+          <div className="section-h"><h2>Dividends & interest</h2></div>
+          <ul className="ledger">
+            {acct.income!.slice(0, 10).map((x, i) => (
+              <li key={`${x.time}-${i}`} className="trade num">
+                <span>{x.text}</span>
+                <span className="flat"><span className={tone(x.amount)}>{signed(x.amount)} </span>{when(x.time)}</span>
               </li>
             ))}
           </ul>
@@ -157,7 +171,7 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
       >
         {confirmReset ? 'Tap again to erase all paper positions and trades' : `Reset paper account to $${START_CASH.toLocaleString('en-US')}`}
       </button>
-      {info && <p className="fine pad">Paper trading uses pretend money, filled instantly at the last quote, which can be delayed, with no fees, borrow costs or dividends. Margin is simplified: long stock is paid in full, a short needs 50% of its value, and futures need 10% of contract value. Real brokers set different margins per contract and will close positions that run out of margin; this account does not. Not investment advice.</p>}
+      {info && <p className="fine pad">Paper trading uses pretend money, filled instantly at the last quote, which can be delayed, with no fees or borrow costs. Dividends and fund distributions (which is how bond funds pass on coupon income) are paid on their ex-date at the size held then, and a short pays them; uninvested cash earns the 13-week Treasury bill rate daily, leaving out short-sale proceeds. Futures are held in a dated contract and rolled into the next one a few days before expiry or first notice, at both contracts' quotes (turn this off in Profile to have them closed instead). Margin is simplified: long stock is paid in full, a short needs 50% of its value, and futures need 10% of contract value. Real brokers set different margins per contract and will close positions that run out of margin; this account does not. Not investment advice.</p>}
     </>
   );
 }

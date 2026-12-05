@@ -1,4 +1,4 @@
-export type OrderSizeMode = 'quantity' | 'amount';
+export type OrderSizeMode = 'quantity' | 'amount' | 'percent';
 
 // Keep the decimal quote exact until whole shares or contracts have been counted.
 // Dividing binary floats directly would give two shares for $0.30 at $0.10.
@@ -8,7 +8,21 @@ function decimalParts(value: string) {
   return { digits: BigInt(whole + fraction), places: fraction.length - Number(exponent) };
 }
 
-export function orderSize(mode: OrderSizeMode, input: string, price: number, multiplier = 1): { qty: number; amount: number } | null {
+/** Dollar budget for a percentage of the account value, rounded down to the cent, as a decimal string. */
+export function percentBudget(input: string, equity: number): string | null {
+  const text = input.trim();
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) || !(Number(text) > 0) || !(equity > 0) || !Number.isFinite(equity)) return null;
+  const cents = Math.floor((equity * Number(text)) + 1e-6); // equity × pct / 100, in cents
+  if (!Number.isSafeInteger(cents) || cents <= 0) return null;
+  return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+}
+
+// percent: `input` is a percentage of `equity` (the paper account value). Futures count the full contract value.
+export function orderSize(mode: OrderSizeMode, input: string, price: number, multiplier = 1, equity = 0): { qty: number; amount: number } | null {
+  if (mode === 'percent') {
+    const budget = percentBudget(input, equity);
+    return budget === null ? null : orderSize('amount', budget, price, multiplier);
+  }
   const text = input.trim();
   if (!Number.isFinite(price) || price <= 0 || !Number.isSafeInteger(multiplier) || multiplier < 1) return null;
   if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) || !Number.isFinite(Number(text)) || Number(text) <= 0) return null;

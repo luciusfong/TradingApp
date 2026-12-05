@@ -235,6 +235,9 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .order label { display: grid; gap: 4px; min-width: 0; font-size: 13px; font-weight: 600; }
 .order input, .order select { width: 100%; min-width: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 16px; font-weight: 400; color: var(--ink); }
 .order-size, .order-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.order-pcts { display: flex; flex-wrap: wrap; gap: 6px; }
+.order-pcts button { padding: 6px 11px; font-size: 13px; font-weight: 600; color: var(--ink-2); border: 1px solid var(--rule); border-radius: 999px; }
+.order-pcts button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .order-preview, .order-feedback { margin: 0; color: var(--ink-2); font-size: 14px; }
 .order-preview span, .order-preview strong { display: block; }
 .order-preview strong { color: var(--ink); }
