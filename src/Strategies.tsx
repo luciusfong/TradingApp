@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { breakdown, type Account } from './lib/paper';
 import { BOND_ETFS, cleanSymbol, holdingFor, isFuture, LARGE_CAPS } from './lib/store';
 import { TickerInput } from './TickerInput';
+import { isBond } from './lib/treasury';
 import { isTrailing, loadLog, loadRules, rebalancePlan, saveRules, trailStop, type OrderRule, type OrderType, type Plan, type RebalanceRule, type Rule, type Target } from './lib/strategy';
 import { checkStrategies, PAPER_EVENT } from './lib/strategyRun';
 
@@ -30,7 +31,7 @@ export function Strategies({ acct, prices, finnhubKey, info }: { acct: Account; 
     return () => window.removeEventListener(PAPER_EVENT, reload);
   }, []);
   const save = (r: Rule[]) => { setRules(r); saveRules(r); };
-  const held = Object.entries(acct.positions).filter(([, p]) => p.qty > 0 && !p.future).map(([s]) => s);
+  const held = Object.entries(acct.positions).filter(([s, p]) => p.qty > 0 && !p.future && !isBond(s)).map(([s]) => s);
 
   const runNow = async (ruleId?: string) => {
     setBusy(ruleId ?? 'all');
@@ -276,7 +277,7 @@ function RebalanceText({ r, acct, prices, onBand }: { r: RebalanceRule; acct: Ac
 
 function RebalanceForm({ acct, prices, onSave, onCancel }: { acct: Account; prices: Record<string, number>; onSave: (r: RebalanceRule) => void; onCancel: () => void }) {
   // Starts from the current holdings and their weights.
-  const start = breakdown(acct, prices).rows.filter((r) => !r.future && !r.short).map((r) => ({ symbol: r.symbol, weight: String(Math.round(r.weight)) }));
+  const start = breakdown(acct, prices).rows.filter((r) => !r.future && !r.short && !isBond(r.symbol)).map((r) => ({ symbol: r.symbol, weight: String(Math.round(r.weight)) }));
   const [rows, setRows] = useState(start.length ? start : [{ symbol: '', weight: '' }]);
   const [band, setBand] = useState(5);
   const [auto, setAuto] = useState(true);

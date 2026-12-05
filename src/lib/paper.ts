@@ -11,13 +11,14 @@
 // since: when the position was opened, so dividends with an earlier ex-date are not paid to it.
 export interface Position { qty: number; avgCost: number; mult?: number; future?: boolean; contract?: string; since?: number }
 export interface Trade { symbol: string; side: 'buy' | 'sell'; qty: number; price: number; time: number; pnl?: number; note?: string }
-// Dividends, fund distributions (including bond-fund coupon income) and interest on cash.
-export interface Income { kind: 'dividend' | 'interest'; symbol?: string; amount: number; time: number; text: string }
+// Dividends, fund distributions (including bond-fund coupon income), Treasury coupons and interest on cash.
+export interface Income { kind: 'dividend' | 'interest' | 'coupon'; symbol?: string; amount: number; time: number; text: string }
 export interface Account {
   start: number; cash: number; realized: number; positions: Record<string, Position>; trades: Trade[];
   income?: Income[]; incomeTotal?: number;
   divAt?: number; // dividends with an ex-date up to this time have been paid
   interestAt?: number; // interest has been paid up to the start of this UTC day
+  couponAt?: number; // Treasury coupons falling up to this time have been paid
 }
 export interface Order { symbol: string; side: 'buy' | 'sell'; qty: number; price: number; time?: number; mult?: number; future?: boolean; contract?: string }
 
@@ -143,7 +144,7 @@ export function rollPosition(a: Account, symbol: string, oldPrice: number, newPr
 // ---------- Dividends and interest ----------
 
 const DAY = 864e5;
-function addIncome(a: Account, items: Income[]): Account {
+export function addIncome(a: Account, items: Income[]): Account {
   if (!items.length) return a;
   const sum = items.reduce((s, i) => s + i.amount, 0);
   return {

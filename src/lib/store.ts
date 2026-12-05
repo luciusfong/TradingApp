@@ -1,5 +1,6 @@
 import { localChanged } from './mirror';
 import { newAccount, START_CASH, type Account } from './paper';
+import { bondLabel, bondName, parseBond } from './treasury';
 export interface Holding { symbol: string; name?: string; label?: string; q?: string; mult?: number; group?: string } // mult: dollars per point for one futures contract; group: suggestion category
 
 // Futures and indexes: the data symbol, the label shown in the app, and the
@@ -45,7 +46,11 @@ export const LARGE_CAPS = 'AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO BRK-B JPM LL
 // Futures, indexes and currencies have no company behind them.
 export const isFuture = (symbol: string) => !!CATALOG[symbol] || /=F$|=X$|\.NYB$|^\^/.test(symbol);
 export const labelOf = (h: Holding) => h.label ?? h.symbol;
-export const holdingFor = (symbol: string): Holding => CATALOG[symbol] ?? BOND_ETFS[symbol] ?? { symbol };
+function treasuryHolding(symbol: string): Holding | undefined {
+  const b = parseBond(symbol);
+  return b ? { symbol, label: bondLabel(b), name: bondName(b) } : undefined;
+}
+export const holdingFor = (symbol: string): Holding => CATALOG[symbol] ?? BOND_ETFS[symbol] ?? treasuryHolding(symbol) ?? { symbol };
 export interface Settings {
   finnhubKey: string;
   hideLowValue: boolean;

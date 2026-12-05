@@ -344,3 +344,7 @@ div.qrow { cursor: default; }
 .band-now { width: 10px; height: 10px; top: 2px !important; margin-left: -5px; border-radius: 50%; background: var(--ink); }
 .band-now.out { background: var(--neg); }
 .trade.rule > span:first-child { flex: 1; min-width: 0; white-space: normal; }
+
+.curve { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--ink-3); }
+.curve b { color: var(--ink); font-weight: 600; }
+.order label .order-pcts { margin-top: 2px; }

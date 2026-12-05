@@ -9,6 +9,8 @@ import { holdingFor, labelOf, loadPaper, savePaper, type Holding } from './lib/s
 import { PAPER_EVENT } from './lib/strategyRun';
 import { Strategies } from './Strategies';
 import { PaperOrder } from './PaperOrder';
+import { TreasuryOrder } from './TreasuryOrder';
+import { isBond } from './lib/treasury';
 
 type Book = 'paper' | 'live';
 const money = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -111,12 +113,16 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
               const c = r.future && acct.positions[r.symbol]?.contract ? parseContract(acct.positions[r.symbol].contract!) : null;
               return (
                 <li key={r.symbol}>
-                  <button className="qrow" onClick={() => onOpen(r.symbol)}>
+                  <button className="qrow" onClick={() => { if (!isBond(r.symbol)) onOpen(r.symbol); }}>
                     <span className="who"><span className="sym">{labelOf(h)}</span><span className="name">{c ? contractLabel(c) : h.name}</span></span>
                     <span className="tr num">${money(r.exposure)}</span>
                     <span className="why num">
+                      {isBond(r.symbol) ? <>
+                        <b className="pos">Long</b> ${r.qty.toLocaleString('en-US')} face, average {(r.avgCost * 100).toFixed(3)} per 100, {r.priced ? `now ${(r.price * 100).toFixed(3)}` : 'price unavailable'}
+                      </> : <>
                       <b className={r.short ? 'neg' : 'pos'}>{r.short ? 'Short' : 'Long'}</b> {Math.abs(r.qty)} {r.future ? (Math.abs(r.qty) === 1 ? 'contract' : 'contracts') : Math.abs(r.qty) === 1 ? 'share' : 'shares'}
                       {r.future ? ` × ${r.mult.toLocaleString('en-US')}` : ''}, average {money(r.avgCost)}, {r.priced ? `now ${money(r.price)}` : 'price unavailable'}
+                      </>}
                     </span>
                     <span className="stats num">
                       <span className={tone(r.pnl)}>P/L {signed(r.pnl)} ({signed(r.pnlPct, 1)}%)</span>
@@ -134,6 +140,8 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
 
       <PaperOrder list={list} positions={acct.positions} finnhubKey={finnhubKey} equity={b.equity} onFill={fill} />
 
+      <TreasuryOrder positions={acct.positions} equity={b.equity} info={info} onFill={fill} />
+
       <Strategies acct={acct} prices={prices} finnhubKey={finnhubKey} info={info} />
 
       {acct.trades.length > 0 && (
@@ -142,7 +150,7 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
           <ul className="ledger">
             {acct.trades.slice(0, 10).map((t, i) => (
               <li key={`${t.time}-${i}`} className="trade num">
-                <span><b className={t.side === 'buy' ? 'pos' : 'neg'}>{t.side === 'buy' ? 'Buy' : 'Sell'}</b> {t.qty} {labelOf(name(t.symbol))} at {money(t.price)}{t.note ? ` · ${t.note}` : ''}</span>
+                <span><b className={t.side === 'buy' ? 'pos' : 'neg'}>{t.side === 'buy' ? 'Buy' : 'Sell'}</b> {isBond(t.symbol) ? `$${money(t.qty)} face` : t.qty} {labelOf(name(t.symbol))} at {isBond(t.symbol) ? `${(t.price * 100).toFixed(3)} per 100` : money(t.price)}{t.note ? ` · ${t.note}` : ''}</span>
                 <span className="flat">{t.pnl !== undefined && <span className={tone(t.pnl)}>{signed(t.pnl)} </span>}{when(t.time)}</span>
               </li>
             ))}
@@ -171,7 +179,7 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
       >
         {confirmReset ? 'Tap again to erase all paper positions and trades' : `Reset paper account to $${START_CASH.toLocaleString('en-US')}`}
       </button>
-      {info && <p className="fine pad">Paper trading uses pretend money, filled instantly at the last quote, which can be delayed, with no fees or borrow costs. Dividends and fund distributions (which is how bond funds pass on coupon income) are paid on their ex-date at the size held then, and a short pays them; uninvested cash earns the 13-week Treasury bill rate daily, leaving out short-sale proceeds. Futures are held in a dated contract and rolled into the next one a few days before expiry or first notice, at both contracts' quotes (turn this off in Profile to have them closed instead). Margin is simplified: long stock is paid in full, a short needs 50% of its value, and futures need 10% of contract value. Real brokers set different margins per contract and will close positions that run out of margin; this account does not. Not investment advice.</p>}
+      {info && <p className="fine pad">Paper trading uses pretend money, filled instantly at the last quote, which can be delayed, with no fees or borrow costs. Dividends and fund distributions (which is how bond funds pass on coupon income) and Treasury coupons are paid on their ex-date at the size held then, and a short pays them; uninvested cash earns the 13-week Treasury bill rate daily, leaving out short-sale proceeds. Futures are held in a dated contract and rolled into the next one a few days before expiry or first notice, at both contracts' quotes (turn this off in Profile to have them closed instead). Margin is simplified: long stock is paid in full, a short needs 50% of its value, and futures need 10% of contract value. Real brokers set different margins per contract and will close positions that run out of margin; this account does not. Not investment advice.</p>}
     </>
   );
 }

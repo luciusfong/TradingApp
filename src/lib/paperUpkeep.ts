@@ -3,9 +3,10 @@
 import { canRoll, frontContract, parseContract, rollTime, rootOf } from './futures';
 import { getDividends, getQuote, type Dividend } from './market';
 import { syncWidgetPaper } from './native';
-import { applyOrder, payDividends, payInterest, rollPosition, shortStockValue, type Account, type Position } from './paper';
+import { addIncome, applyOrder, payDividends, payInterest, rollPosition, shortStockValue, type Account, type Position } from './paper';
 import { PAPER_EVENT } from './mirror';
 import { loadPaper, loadSettings, savePaper } from './store';
+import { bondCoupons, bondPrice, isBond, maturedBonds, parseBond, bondLabel } from './treasury';
 
 /** The symbol to quote for a paper position: its dated contract for futures that have one. */
 export const quoteSymbolFor = (symbol: string, p?: Position) => (p?.future && p.contract ? p.contract : symbol);
@@ -13,6 +14,7 @@ export const quoteSymbolFor = (symbol: string, p?: Position) => (p?.future && p.
 /** Price of what the position actually holds. A dated contract falls back to the continuous series
  *  when its own quote cannot be had. Contract symbols go straight to Yahoo (Finnhub has no futures). */
 export async function paperPrice(symbol: string, p: Position | undefined, finnhubKey: string): Promise<number> {
+  if (isBond(symbol)) return bondPrice(symbol);
   const own = quoteSymbolFor(symbol, p);
   if (own !== symbol) {
     try {
@@ -76,9 +78,21 @@ export async function paperUpkeep(finnhubKey: string, now = Date.now()): Promise
     }
   }
 
+  // Treasury coupons, then redemption at face value for anything past maturity.
+  const coupons = bondCoupons(a, now);
+  if (coupons.couponAt !== a.couponAt && (coupons.items.length || a.couponAt === undefined)) {
+    a = { ...addIncome(a, coupons.items), couponAt: coupons.couponAt };
+    for (const i of coupons.items) said.push({ text: `${i.text}: +$${i.amount.toFixed(2)}.` });
+  }
+  for (const symbol of maturedBonds(a, now)) {
+    const p = a.positions[symbol];
+    a = applyOrder(a, { symbol, side: p.qty > 0 ? 'sell' : 'buy', qty: Math.abs(p.qty), price: 1, time: now });
+    said.push({ text: `${bondLabel(parseBond(symbol)!)} matured: $${Math.abs(p.qty).toLocaleString('en-US')} face value paid.` });
+  }
+
   if (now - incomeChecked >= INCOME_EVERY) {
     incomeChecked = now;
-    const stocks = Object.keys(a.positions).filter((s) => !a.positions[s].future);
+    const stocks = Object.keys(a.positions).filter((s) => !a.positions[s].future && !isBond(s));
     const res = await Promise.allSettled(stocks.map((s) => getDividends(s)));
     // Only move the dividend clock when every holding's dividends were read.
     if (res.every((r) => r.status === 'fulfilled')) {

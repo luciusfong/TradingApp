@@ -4,6 +4,7 @@ import { contractLabel, parseContract } from './lib/futures';
 import { orderSize, type OrderSizeMode } from './lib/orderSize';
 import type { Account, Order } from './lib/paper';
 import { contractForOrder, paperPrice } from './lib/paperUpkeep';
+import { isBond } from './lib/treasury';
 import { BOND_ETFS, CATALOG, LARGE_CAPS, cleanSymbol, holdingFor, isFuture, labelOf, type Holding } from './lib/store';
 import { TickerInput } from './TickerInput';
 
@@ -44,7 +45,7 @@ export function PaperOrder({ list, positions, finnhubKey, equity, onFill }: Prop
   const price = selectedQuote?.price;
   const size = price ? orderSize(mode, input, price, multiplier, equity) : null;
   const choices = [...new Set([...list.map(h => h.symbol), ...Object.keys(positions), ...LARGE_CAPS, ...Object.keys(BOND_ETFS), ...Object.keys(CATALOG)])]
-    .filter(s => !isFuture(s) || holdingFor(s).mult || positions[s]?.mult)
+    .filter(s => !isBond(s) && (!isFuture(s) || holdingFor(s).mult || positions[s]?.mult))
     .map(s => ({ ...holdingFor(s), ...list.find(h => h.symbol === s) }));
 
   useEffect(() => {
