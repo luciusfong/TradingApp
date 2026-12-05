@@ -4,7 +4,7 @@ import { contractLabel, parseContract } from './lib/futures';
 import { orderSize, type OrderSizeMode } from './lib/orderSize';
 import type { Account, Order } from './lib/paper';
 import { contractForOrder, paperPrice } from './lib/paperUpkeep';
-import { CATALOG, LARGE_CAPS, cleanSymbol, holdingFor, isFuture, labelOf, type Holding } from './lib/store';
+import { BOND_ETFS, CATALOG, LARGE_CAPS, cleanSymbol, holdingFor, isFuture, labelOf, type Holding } from './lib/store';
 import { TickerInput } from './TickerInput';
 
 const usd = (value: number, digits = 2) => value.toLocaleString('en-US', {
@@ -43,9 +43,9 @@ export function PaperOrder({ list, positions, finnhubKey, equity, onFill }: Prop
   const selectedQuote = quote?.symbol === quoteKey ? quote : null;
   const price = selectedQuote?.price;
   const size = price ? orderSize(mode, input, price, multiplier, equity) : null;
-  const choices = [...new Set([...list.map(h => h.symbol), ...Object.keys(positions), ...LARGE_CAPS, ...Object.keys(CATALOG)])]
+  const choices = [...new Set([...list.map(h => h.symbol), ...Object.keys(positions), ...LARGE_CAPS, ...Object.keys(BOND_ETFS), ...Object.keys(CATALOG)])]
     .filter(s => !isFuture(s) || holdingFor(s).mult || positions[s]?.mult)
-    .map(s => list.find(h => h.symbol === s) ?? holdingFor(s));
+    .map(s => ({ ...holdingFor(s), ...list.find(h => h.symbol === s) }));
 
   useEffect(() => {
     if (!symbol || !supported) return;

@@ -1,17 +1,19 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { Holding } from './lib/store';
 
-export function TickerInput({ value, onChange, choices }: {
+export function TickerInput({ value, onChange, choices, label = 'Ticker' }: {
   value: string;
   onChange: (symbol: string) => void;
   choices: Holding[];
+  label?: string;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const list = useRef<HTMLUListElement>(null);
   const query = value.trim().toLowerCase();
-  const matches = choices.filter(h => [h.symbol, h.label, h.name].some(part => part?.toLowerCase().includes(query)));
+  // Typing a category ("bond", "treasury", "high yield") finds every ticker in it.
+  const matches = choices.filter(h => [h.symbol, h.label, h.name, h.group].some(part => part?.toLowerCase().includes(query)));
   const expanded = open && matches.length > 0;
 
   useEffect(() => {
@@ -45,17 +47,17 @@ export function TickerInput({ value, onChange, choices }: {
 
   return (
     <div className="ticker-input">
-      <label htmlFor={id}>Ticker</label>
+      <label htmlFor={id}>{label}</label>
       <input id={id} role="combobox" aria-autocomplete="list" aria-expanded={expanded}
         aria-controls={id + '-list'} aria-activedescendant={expanded && matches[active] ? id + '-option-' + active : undefined}
-        value={value} placeholder="Type a ticker" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+        value={value} placeholder="Type a ticker, or bond" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
         onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={close} onKeyDown={onKeyDown}
         onChange={e => { onChange(e.target.value); setActive(-1); setOpen(true); }} />
       <ul id={id + '-list'} ref={list} role="listbox" aria-label="Ticker suggestions" hidden={!expanded}>
         {expanded && matches.map((h, i) => (
           <li key={h.symbol} id={id + '-option-' + i} role="option" aria-selected={active === i}
             onMouseDown={e => e.preventDefault()} onClick={() => choose(h)}>
-            <b>{h.symbol}</b>{h.label && h.label !== h.symbol && <span>{h.label}</span>}{h.name && <span>{h.name}</span>}
+            <b>{h.symbol}</b>{h.label && h.label !== h.symbol && <span>{h.label}</span>}{h.group && <span className="tag">{h.group}</span>}{h.name && <span>{h.name}</span>}
           </li>
         ))}
       </ul>

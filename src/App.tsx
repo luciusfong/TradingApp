@@ -16,7 +16,7 @@ import { adoptBackground, mirrorStrategies, onLocalChange } from './lib/mirror';
 import { checkStrategies } from './lib/strategyRun';
 import { wiseErrorText, wiseProfiles, type WiseLink } from './lib/wise';
 import { WiseView } from './Wise';
-import { cleanSymbol, CURRENCIES, holdingFor, isFuture, labelOf, loadPaper, loadSettings, loadWatchlist, saveSettings, saveWatchlist, type Holding, type Settings } from './lib/store';
+import { BOND_ETFS, CATALOG, cleanSymbol, CURRENCIES, holdingFor, isFuture, labelOf, loadPaper, loadSettings, loadWatchlist, saveSettings, saveWatchlist, type Holding, type Settings } from './lib/store';
 
 type Tab = 'watchlist' | 'screener' | 'news' | 'trading' | 'settings';
 const TABS: Tab[] = ['watchlist', 'screener', 'news', 'trading', 'settings'];
@@ -422,7 +422,11 @@ function AddForm({ onAdd }: { onAdd: (s: string) => Promise<string | null> }) {
           if (!err) setValue('');
         }}
       >
-        <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Ticker, e.g. AMD or ESmain" aria-label="Ticker symbol" autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
+        <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Ticker, e.g. AMD, ESmain or TLT" aria-label="Ticker symbol" autoCapitalize="characters" autoCorrect="off" spellCheck={false} list="add-suggestions" />
+        <datalist id="add-suggestions">
+          {Object.values(BOND_ETFS).map((h) => <option key={h.symbol} value={h.symbol} label={`${h.group} · ${h.name}`} />)}
+          {Object.values(CATALOG).map((h) => <option key={h.symbol} value={labelOf(h)} label={h.name} />)}
+        </datalist>
         <button className="btn" disabled={busy || !value.trim()}>{busy ? 'Adding' : 'Add ticker'}</button>
       </form>
       {error && <div className="err">{error}</div>}

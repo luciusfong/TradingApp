@@ -1,6 +1,6 @@
 import { localChanged } from './mirror';
 import { newAccount, START_CASH, type Account } from './paper';
-export interface Holding { symbol: string; name?: string; label?: string; q?: string; mult?: number } // mult: dollars per point for one futures contract
+export interface Holding { symbol: string; name?: string; label?: string; q?: string; mult?: number; group?: string } // mult: dollars per point for one futures contract; group: suggestion category
 
 // Futures and indexes: the data symbol, the label shown in the app, and the
 // news search used for headlines (a ticker search finds nothing for these).
@@ -18,12 +18,34 @@ const ALIAS: Record<string, string> = {
   CLMAIN: 'CL=F', NQMAIN: 'NQ=F', UBMAIN: 'UB=F', GCMAIN: 'GC=F', ESMAIN: 'ES=F', ZNMAIN: 'ZN=F', HGMAIN: 'HG=F',
   USDINDEX: 'DX-Y.NYB', DXY: 'DX-Y.NYB', USDX: 'DX-Y.NYB', DOLLARINDEX: 'DX-Y.NYB',
 };
+// Bond ETFs offered in the ticker suggestions, by what they hold. They trade like stocks;
+// their monthly distributions are paid into the paper account as income.
+const bond = (symbol: string, name: string, group: string): [string, Holding] => [symbol, { symbol, name, group: `Bonds · ${group}` }];
+export const BOND_ETFS: Record<string, Holding> = Object.fromEntries([
+  bond('SGOV', 'iShares 0-3 Month Treasury Bond ETF', 'T-bills'),
+  bond('BIL', 'SPDR Bloomberg 1-3 Month T-Bill ETF', 'T-bills'),
+  bond('SHY', 'iShares 1-3 Year Treasury Bond ETF', 'Short-term Treasuries'),
+  bond('IEI', 'iShares 3-7 Year Treasury Bond ETF', 'Medium-term Treasuries'),
+  bond('IEF', 'iShares 7-10 Year Treasury Bond ETF', 'Medium-term Treasuries'),
+  bond('TLT', 'iShares 20+ Year Treasury Bond ETF', 'Long-term Treasuries'),
+  bond('GOVT', 'iShares US Treasury Bond ETF', 'All Treasuries'),
+  bond('TIP', 'iShares TIPS Bond ETF', 'Inflation-protected Treasuries'),
+  bond('BND', 'Vanguard Total Bond Market ETF', 'All US bonds'),
+  bond('AGG', 'iShares Core US Aggregate Bond ETF', 'All US bonds'),
+  bond('LQD', 'iShares iBoxx $ Investment Grade Corporate Bond ETF', 'Corporate, investment grade'),
+  bond('VCIT', 'Vanguard Intermediate-Term Corporate Bond ETF', 'Corporate, investment grade'),
+  bond('HYG', 'iShares iBoxx $ High Yield Corporate Bond ETF', 'Corporate, high yield'),
+  bond('JNK', 'SPDR Bloomberg High Yield Bond ETF', 'Corporate, high yield'),
+  bond('MUB', 'iShares National Muni Bond ETF', 'Municipal'),
+  bond('EMB', 'iShares J.P. Morgan USD Emerging Markets Bond ETF', 'Emerging markets'),
+  bond('BNDX', 'Vanguard Total International Bond ETF', 'International'),
+]);
 export const MACRO_SET = ['NQ=F', 'ES=F', 'UB=F', 'ZN=F', 'DX-Y.NYB', 'GC=F', 'CL=F', 'HG=F'];
 export const LARGE_CAPS = 'AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO BRK-B JPM LLY V UNH XOM MA COST HD PG JNJ NFLX BAC CRM ORCL AMD KO PEP WMT DIS INTC BA'.split(' ');
 // Futures, indexes and currencies have no company behind them.
 export const isFuture = (symbol: string) => !!CATALOG[symbol] || /=F$|=X$|\.NYB$|^\^/.test(symbol);
 export const labelOf = (h: Holding) => h.label ?? h.symbol;
-export const holdingFor = (symbol: string): Holding => CATALOG[symbol] ?? { symbol };
+export const holdingFor = (symbol: string): Holding => CATALOG[symbol] ?? BOND_ETFS[symbol] ?? { symbol };
 export interface Settings {
   finnhubKey: string;
   hideLowValue: boolean;

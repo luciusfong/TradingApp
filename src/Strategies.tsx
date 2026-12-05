@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { breakdown, type Account } from './lib/paper';
-import { cleanSymbol, isFuture } from './lib/store';
+import { BOND_ETFS, cleanSymbol, holdingFor, isFuture, LARGE_CAPS } from './lib/store';
+import { TickerInput } from './TickerInput';
 import { isTrailing, loadLog, loadRules, rebalancePlan, saveRules, trailStop, type OrderRule, type OrderType, type Plan, type RebalanceRule, type Rule, type Target } from './lib/strategy';
 import { checkStrategies, PAPER_EVENT } from './lib/strategyRun';
 
@@ -98,6 +99,9 @@ export function Strategies({ acct, prices, finnhubKey, info }: { acct: Account; 
   );
 }
 
+// Stocks and bond ETFs to suggest: holdings first, then bond ETFs, then large caps.
+const stockChoices = (held: string[]) => [...new Set([...held, ...Object.keys(BOND_ETFS), ...LARGE_CAPS])].map(holdingFor);
+
 // A trailing rule that is resumed starts trailing afresh from the next price.
 const resume = (x: Rule): Rule => (x.kind === 'order' && !x.on && isTrailing(x.type) ? { ...x, on: true, peak: undefined, limit: undefined } : { ...x, on: !x.on });
 
@@ -171,11 +175,11 @@ function OrderForm({ held, acct, prices, info, onSave, onCancel }: {
         <button aria-pressed={side === 'buy'} onClick={() => { setSide('buy'); setSymbol(''); reset(); }}>Buy</button>
         <button aria-pressed={side === 'sell'} onClick={() => { setSide('sell'); setSymbol(held[0] ?? ''); reset(); }}>Sell</button>
       </div>
-      <label>{sell ? 'Holding' : 'Ticker'}
-        {sell && held.length ? (
+      {sell && held.length ? (
+        <label>Holding
           <select value={symbol} onChange={(e) => { setSymbol(e.target.value); reset(); }}>{held.map((s) => <option key={s} value={s}>{s}, {acct.positions[s].qty} shares, avg {fmt(acct.positions[s].avgCost)}</option>)}</select>
-        ) : <input value={symbol} onChange={(e) => { setSymbol(e.target.value); reset(); }} placeholder={sell ? 'Ticker you will buy' : 'Ticker'} autoCapitalize="characters" />}
-      </label>
+        </label>
+      ) : <TickerInput label={sell ? 'Ticker you will buy' : 'Ticker'} value={symbol} choices={stockChoices(held)} onChange={(v) => { setSymbol(v); reset(); }} />}
       {now ? <span className="flat num">{sym} now {fmt(now)}</span> : null}
       <div className="chips" role="group" aria-label="Order type">
         {TYPES.map((x) => <button key={x.type} aria-pressed={type === x.type} onClick={() => { setType(x.type); reset(); }}>{x.label}</button>)}
