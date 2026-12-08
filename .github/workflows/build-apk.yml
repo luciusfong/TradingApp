@@ -58,7 +58,7 @@ jobs:
             echo "::error::The ANDROID_KEYSTORE_BASE64 secret is not set. See 'Signing key' in README.md."
             exit 1
           fi
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf %s "$ANDROID_KEYSTORE_BASE64" | tr -d " \r\n\t" | base64 -d > "$RUNNER_TEMP/release.jks"
 
       - name: Build APK
         working-directory: android
