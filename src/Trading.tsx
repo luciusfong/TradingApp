@@ -43,6 +43,12 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [closeStatus, setCloseStatus] = useState('');
+  const [closeError, setCloseError] = useState('');
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const longPressed = useRef(false);
   const acctRef = useRef(acct);
   acctRef.current = acct;
   const pricesRef = useRef(prices);
@@ -76,7 +82,60 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
     return before <= 0 ? 'Sold short' : order.qty > before ? 'Sold and went short' : 'Sold';
   };
 
+  const cancelPress = () => {
+    window.clearTimeout(press.current?.timer);
+    press.current = null;
+  };
+  useEffect(() => () => window.clearTimeout(press.current?.timer), []);
+
   const b = breakdown(acct, prices);
+  const selected = b.rows.filter((row) => selection?.includes(row.symbol)).map((row) => row.symbol);
+  const allSelected = b.rows.length > 0 && selected.length === b.rows.length;
+  const togglePosition = (symbol: string) => {
+    setSelection((current) => current?.includes(symbol)
+      ? current.filter((item) => item !== symbol)
+      : [...(current ?? []), symbol]);
+  };
+
+  async function closeSelected() {
+    if (closing || !selected.length) return;
+    setClosing(true);
+    setCloseError('');
+    setCloseStatus('');
+    try {
+      const before = acctRef.current;
+      const quotes = await priceSymbols(before, selected, finnhubKey);
+      const current = loadPaper();
+      const changed = selected.some((symbol) => !before.positions[symbol]
+        || JSON.stringify(before.positions[symbol]) !== JSON.stringify(current.positions[symbol]));
+      if (changed) throw new Error('A selected position changed. Review the positions and try again.');
+      const unavailable = selected.filter((symbol) => !Number.isFinite(quotes[symbol]) || quotes[symbol] <= 0);
+      if (unavailable.length) {
+        throw new Error(`Could not get a closing price for ${unavailable.map((symbol) => labelOf(name(symbol))).join(', ')}. Try again or deselect those positions.`);
+      }
+
+      let next = current;
+      for (const symbol of selected) {
+        const position = current.positions[symbol];
+        next = applyOrder(next, {
+          symbol,
+          side: position.qty > 0 ? 'sell' : 'buy',
+          qty: Math.abs(position.qty),
+          price: quotes[symbol],
+          future: position.future,
+        });
+      }
+      commit(next);
+      window.dispatchEvent(new Event(PAPER_EVENT));
+      setSelection(null);
+      setCloseStatus(`Closed ${selected.length} paper ${selected.length === 1 ? 'position' : 'positions'}.`);
+    } catch (error) {
+      setCloseError(errorText(error));
+    } finally {
+      setClosing(false);
+    }
+  }
+
   const name = (s: string) => list.find((h) => h.symbol === s) ?? holdingFor(s);
   const unpriced = b.rows.filter((r) => !r.priced).length;
   const ofEquity = (v: number) => (b.equity > 0 ? `${((v / b.equity) * 100).toFixed(0)}%` : '—');
@@ -97,8 +156,15 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
 
       <div className="section-h">
         <h2>Position breakdown</h2>
-        {b.rows.length > 0 && <button onClick={refresh}>{loading ? 'Loading' : 'Refresh prices'}</button>}
+        {b.rows.length > 0 && (
+          <div className="position-actions">
+            {selection === null && <button onClick={() => { setSelection([]); setCloseStatus(''); }}>Select positions</button>}
+            <button onClick={refresh}>{loading ? 'Loading' : 'Refresh prices'}</button>
+          </div>
+        )}
       </div>
+      {closeStatus && <p className="note" role="status">{closeStatus}</p>}
+      {closeError && <p className="err" role="alert">{closeError}</p>}
       {b.rows.length === 0 ? (
         <p className="note">No positions yet.{info ? ' Place a paper order below; it fills at the latest quote using pretend money. Selling something you do not hold opens a short.' : ''}</p>
       ) : (
@@ -107,13 +173,69 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
             {b.rows.map((r) => <i key={r.symbol} className={r.short ? 'short' : ''} style={{ flexGrow: Math.max(r.exposure, 1) }} />)}
           </div>
           <div className="alloc-key num"><span>Long ${money(b.longExp)} ({ofEquity(b.longExp)})</span><span>Short ${money(b.shortExp)} ({ofEquity(b.shortExp)})</span></div>
+          {selection !== null && (
+            <div className="position-selection" role="group" aria-label="Paper position selection">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  ref={(input) => { if (input) input.indeterminate = selected.length > 0 && !allSelected; }}
+                  disabled={closing}
+                  onChange={() => setSelection(allSelected ? [] : b.rows.map((row) => row.symbol))}
+                />
+                Select all
+              </label>
+              <button className="btn quiet" disabled={closing} onClick={() => { setSelection(null); setCloseError(''); }}>Cancel</button>
+              <button className="btn" disabled={closing || selected.length === 0} onClick={closeSelected}>
+                {closing ? 'Closing…' : `Close selected${selected.length ? ` (${selected.length})` : ''}`}
+              </button>
+            </div>
+          )}
           <ul className="ledger">
             {b.rows.map((r) => {
               const h = name(r.symbol);
               const c = r.future && acct.positions[r.symbol]?.contract ? parseContract(acct.positions[r.symbol].contract!) : null;
               return (
-                <li key={r.symbol}>
-                  <button className="qrow" onClick={() => { if (!isBond(r.symbol)) onOpen(r.symbol); }}>
+                <li key={r.symbol} className={selection === null ? undefined : 'position-selectable'}>
+                  {selection !== null && (
+                    <label className="position-check">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${labelOf(h)} position`}
+                        checked={selected.includes(r.symbol)}
+                        disabled={closing}
+                        onChange={() => togglePosition(r.symbol)}
+                      />
+                    </label>
+                  )}
+                  <button
+                    className="qrow position-row"
+                    disabled={closing}
+                    onPointerDown={(event) => {
+                      if (!event.isPrimary || event.button !== 0) return;
+                      cancelPress();
+                      longPressed.current = false;
+                      const timer = window.setTimeout(() => {
+                        longPressed.current = true;
+                        setCloseStatus('');
+                        togglePosition(r.symbol);
+                      }, 500);
+                      press.current = { timer, x: event.clientX, y: event.clientY };
+                    }}
+                    onPointerMove={(event) => {
+                      const start = press.current;
+                      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cancelPress();
+                    }}
+                    onPointerUp={cancelPress}
+                    onPointerCancel={cancelPress}
+                    onPointerLeave={cancelPress}
+                    onContextMenu={(event) => event.preventDefault()}
+                    onClick={(event) => {
+                      if (longPressed.current && event.detail > 0) return;
+                      if (selection !== null) togglePosition(r.symbol);
+                      else if (!isBond(r.symbol)) onOpen(r.symbol);
+                    }}
+                  >
                     <span className="who"><span className="sym">{labelOf(h)}</span><span className="name">{c ? contractLabel(c) : h.name}</span></span>
                     <span className="tr num">${money(r.exposure)}</span>
                     <span className="why num">
@@ -172,9 +294,11 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
       )}
       <button
         className="remove"
+        disabled={closing}
         onClick={() => {
           if (!confirmReset) return setConfirmReset(true);
           commit(newAccount()); setPrices({}); setConfirmReset(false);
+          setSelection(null); setCloseStatus(''); setCloseError('');
         }}
       >
         {confirmReset ? 'Tap again to erase all paper positions and trades' : `Reset paper account to $${START_CASH.toLocaleString('en-US')}`}

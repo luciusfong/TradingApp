@@ -181,6 +181,14 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .qrow .tr { font-size: 13px; font-weight: 700; }
 .qrow .why { grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); }
 .qrow .stats { grid-column: 1 / -1; display: flex; gap: 14px; font-size: 12px; color: var(--ink-2); }
+.position-row { user-select: none; -webkit-touch-callout: none; }
+.position-actions, .position-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.position-selection { padding: 8px 18px; }
+.position-selection label { display: flex; align-items: center; gap: 6px; margin-right: auto; }
+.position-selectable { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; }
+.position-selectable .qrow { padding-left: 4px; }
+.position-check { display: grid; place-items: center; min-width: 44px; cursor: pointer; }
+.position-selection input, .position-check input { accent-color: var(--accent); }
 .qrow.slim { padding: 9px 18px; }
 .qrow.slim .stats { grid-column: auto; }
 
