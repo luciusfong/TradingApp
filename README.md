@@ -81,4 +81,19 @@ npm run test:native  # Java alert rules against the TypeScript ones (needs a JDK
 npm run dev          # browser UI with Yahoo quotes and charts through the local dev server
 ```
 
-`signing/debug.keystore` is a debug-grade key kept in the repo so each build can install over the previous one. Anyone who has this key can sign an app that installs over yours and reads its data, including a stored Wise token, so keep the repository private or replace the key with a private one (kept as a GitHub secret) before storing real credentials in the app.
+## Signing key
+
+CI builds a release APK signed with a private key that is kept only in GitHub secrets, never in the repository, so nobody else can sign an app that installs over yours. Android installs an update only when it is signed with the same key, so keep a safe copy of the keystore and its passwords: if they are lost, the next build cannot update the installed app.
+
+Repository secrets (Settings, Secrets and variables, Actions):
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | the keystore file, base64-encoded on one line (`base64 -w0 release.jks`) |
+| `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
+| `ANDROID_KEY_ALIAS` | the key's alias |
+| `ANDROID_KEY_PASSWORD` | the key's password |
+
+A new keystore can be made with `keytool -genkeypair -v -keystore release.jks -alias tradingapp -keyalg RSA -keysize 4096 -validity 10000`. `scripts/add-signing.mjs` adds the signing setup to the generated Android project; pull requests are built and signed the same way but not published.
+
+Builds up to 0.1.20 were signed with a key that was published in this repository's history. Their key differs from the current one, so updating from one of them needs the app uninstalled once (export a backup from Settings first).
