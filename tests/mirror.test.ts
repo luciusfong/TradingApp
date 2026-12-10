@@ -26,9 +26,9 @@ describe('background strategy hand-off', () => {
     expect(loadPaper()).toEqual(upgraded);
     expect(loadPaper()).toEqual(upgraded);
     localChanged(); // rev 1
-    await mirrorStrategies(true);
+    await mirrorStrategies(true, false);
     const copy = JSON.parse(prefs.get('strategy.state')!);
-    expect(copy).toMatchObject({ rev: 1, from: 'app', bg: true, paper: upgraded });
+    expect(copy).toMatchObject({ rev: 1, from: 'app', bg: true, autoRoll: false, paper: upgraded });
     expect(await adoptBackground()).toEqual([]); // the app's own copy is not adopted
 
     const bg = { ...copy, rev: 2, from: 'bg', rules: [{ id: 'p', kind: 'price', symbol: 'AAPL', takeProfit: 1, stopLoss: null, qty: null, on: false, created: 0 }],

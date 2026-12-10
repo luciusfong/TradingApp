@@ -198,11 +198,12 @@ export default function App() {
     let off = () => {};
     adoptBackground().finally(() => {
       if (!live) return;
-      mirrorStrategies(settings.bgStrategies);
-      off = onLocalChange(() => mirrorStrategies(settings.bgStrategies));
+      const sync = () => mirrorStrategies(settings.bgStrategies, settings.autoRoll);
+      sync();
+      off = onLocalChange(sync);
     });
     return () => { live = false; off(); };
-  }, [settings.bgStrategies]);
+  }, [settings.bgStrategies, settings.autoRoll]);
   // Keep the home-screen widget and the background alert job in step with the app.
   useEffect(() => { syncWidgetWatchlist(list); }, [list]);
   useEffect(() => { syncWidgetPaper(loadPaper()); }, []);
@@ -616,7 +617,7 @@ function SettingsView({ settings, onChange, wise, onWise }: { settings: Settings
       <label className="toggle">
         <span>
           <b>Paper strategies in the background</b>
-          <p className="help">Runs your target-price and rebalance strategies about once an hour while the app is closed, and notifies you when one acts. Android may delay runs by hours when the phone is idle.</p>
+          <p className="help">Checks paper orders, rebalances and futures roll dates about once an hour while the app is closed. Allow Android notifications to receive fill alerts. Android may delay checks when the phone is idle.</p>
           {bgMsg && <p className="help warn">{bgMsg}</p>}
         </span>
         <input type="checkbox" checked={settings.bgStrategies} onChange={(e) => setBg(e.target.checked)} />
@@ -624,7 +625,7 @@ function SettingsView({ settings, onChange, wise, onWise }: { settings: Settings
       <label className="toggle">
         <span>
           <b>Auto-roll paper futures</b>
-          <p className="help">Moves each paper futures position into the next contract a few days before it expires or reaches first notice. Off: the position is closed on that day instead.</p>
+          <p className="help">Keeps the same number of contracts when a position reaches its roll date. Turn this off to close the position on that date. Fills wait for the dated contract quotes.</p>
         </span>
         <input type="checkbox" checked={settings.autoRoll} onChange={(e) => onChange({ ...settings, autoRoll: e.target.checked })} />
       </label>

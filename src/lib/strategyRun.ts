@@ -3,7 +3,7 @@
 import { syncWidgetPaper } from './native';
 import { paperUpkeep, priceSymbols } from './paperUpkeep';
 import { loadPaper, savePaper } from './store';
-import { loadLog, loadRules, ruleSymbols, runRules, saveLog, saveRules, type Fired } from './strategy';
+import { loadLog, loadRules, ruleSymbols, runRules, saveLog, saveRules } from './strategy';
 
 export { PAPER_EVENT } from './mirror';
 import { adoptBackground, PAPER_EVENT } from './mirror';
@@ -26,6 +26,8 @@ export async function checkStrategies(finnhubKey: string, manual?: string): Prom
     const acct = loadPaper();
     const want = [...new Set([...symbols, ...Object.keys(acct.positions)])];
     const prices = await priceSymbols(acct, want, finnhubKey);
+    // A fill, settings edit or account sync can land while network requests are in flight.
+    if (JSON.stringify(loadPaper()) !== JSON.stringify(acct) || JSON.stringify(loadRules()) !== JSON.stringify(rules)) return before;
 
     const out = runRules(acct, rules, prices, Date.now(), manual);
     if (!out.changed && !out.fired.length) return before;

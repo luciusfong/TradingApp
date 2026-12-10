@@ -1,26 +1,23 @@
 // Housekeeping for the paper account, run with the strategy check (when the app opens and
 // every minute while it is open): futures rolls, dividends and interest on cash.
 import { canRoll, frontContract, parseContract, rollTime, rootOf } from './futures';
-import { getDividends, getQuote, type Dividend } from './market';
+import { getContractPrice, getDividends, getQuote, type Dividend } from './market';
 import { syncWidgetPaper } from './native';
 import { addIncome, applyOrder, payDividends, payInterest, rollPosition, shortStockValue, type Account, type Position } from './paper';
 import { PAPER_EVENT } from './mirror';
 import { loadPaper, loadSettings, savePaper } from './store';
 import { bondCoupons, bondPrice, isBond, maturedBonds, parseBond, bondLabel } from './treasury';
 
-/** The symbol to quote for a paper position: its dated contract for futures that have one. */
-export const quoteSymbolFor = (symbol: string, p?: Position) => (p?.future && p.contract ? p.contract : symbol);
-
-/** Price of what the position actually holds. A dated contract falls back to the continuous series
- *  when its own quote cannot be had. Contract symbols go straight to Yahoo (Finnhub has no futures). */
+/** Quote the held delivery, or the front contract for a new futures position. */
 export async function paperPrice(symbol: string, p: Position | undefined, finnhubKey: string): Promise<number> {
   if (isBond(symbol)) return bondPrice(symbol);
-  const own = quoteSymbolFor(symbol, p);
-  if (own !== symbol) {
-    try {
-      const q = await getQuote(own, '');
-      if (q.price > 0) return q.price;
-    } catch { /* fall back below */ }
+  const contract = contractForOrder(symbol, p);
+  if (contract) {
+    const delivery = parseContract(contract);
+    if (!delivery || delivery.root !== rootOf(symbol) || (contract !== delivery.code && contract !== delivery.yahoo)) {
+      throw new Error(`Invalid delivery contract for ${symbol}.`);
+    }
+    return getContractPrice(delivery.yahoo);
   }
   const q = await getQuote(symbol, finnhubKey);
   if (!(q.price > 0)) throw new Error('No price available for this symbol.');
@@ -56,11 +53,12 @@ export async function paperUpkeep(finnhubKey: string, now = Date.now()): Promise
     if (!p.future || !canRoll(symbol)) continue;
     const root = rootOf(symbol)!;
     const held = p.contract ? parseContract(p.contract) : null;
-    if (!held) {
+    if (!p.contract) {
       // Positions opened before contracts were tracked are put in today's contract as they are.
       a = { ...a, positions: { ...a.positions, [symbol]: { ...p, contract: frontContract(root, now).yahoo } } };
       continue;
     }
+    if (!held || held.root !== root) continue;
     if (now < rollTime(held)) continue;
     const next = frontContract(root, now);
     try {
@@ -112,7 +110,7 @@ export async function paperUpkeep(finnhubKey: string, now = Date.now()): Promise
 
   if (a !== start) {
     // A strategy or order may have changed the account while prices loaded; only save over an unchanged one.
-    if (JSON.stringify(loadPaper()) !== JSON.stringify(start)) { incomeChecked = 0; return []; }
+    if (JSON.stringify(loadPaper()) !== JSON.stringify(start) || loadSettings().autoRoll !== autoRoll) { incomeChecked = 0; return []; }
     savePaper(a);
     syncWidgetPaper(a);
     window.dispatchEvent(new Event(PAPER_EVENT));

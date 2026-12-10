@@ -18,8 +18,8 @@ export function localChanged() {
   subs.forEach((f) => f());
 }
 
-export function mirrorStrategies(bg: boolean) {
-  const state = { rev: read<number>('ta.rev', 0), from: 'app', bg, paper: loadPaper(), rules: loadRules(), log: loadLog() };
+export function mirrorStrategies(bg: boolean, autoRoll: boolean) {
+  const state = { rev: read<number>('ta.rev', 0), from: 'app', bg, autoRoll, paper: loadPaper(), rules: loadRules(), log: loadLog() };
   return Preferences.set({ key: KEY, value: JSON.stringify(state) }).catch(() => undefined);
 }
 

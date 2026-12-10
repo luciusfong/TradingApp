@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorText } from './lib/http';
 import type { Account, Order } from './lib/paper';
-import { percentBudget } from './lib/orderSize';
+import { orderSize, type PortfolioAtQuote } from './lib/orderSize';
 import { bondLabel, bondPrice, FACE_STEP, isBond, loadCurve, newIssue, parseBond, priceBond, TERMS, type Curve } from './lib/treasury';
 
 const usd = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -9,8 +9,8 @@ const per100 = (p: number) => (p * 100).toFixed(3);
 const CURVE_NAMES: Record<number, string> = { 0.25: '3m', 5: '5y', 10: '10y', 30: '30y' };
 
 /** Buy a newly issued Treasury note or bond, or sell one held. Priced from the yield curve; see treasury.ts. */
-export function TreasuryOrder({ positions, equity, info, onFill }: {
-  positions: Account['positions']; equity: number; info: boolean; onFill: (order: Order) => string;
+export function TreasuryOrder({ positions, portfolioAt, info, onFill }: {
+  positions: Account['positions']; portfolioAt: PortfolioAtQuote; info: boolean; onFill: (order: Order) => string;
 }) {
   const [curve, setCurve] = useState<Curve | null>(null);
   const [curveErr, setCurveErr] = useState('');
@@ -31,26 +31,26 @@ export function TreasuryOrder({ positions, equity, info, onFill }: {
   const now = Date.now();
   const bond = side === 'buy' ? (curve ? newIssue(term, curve, now) : null) : parseBond(sellSym);
   const quote = bond && curve ? priceBond(bond, curve, now) : null;
-  // Face value in whole $1,000s.
-  let face = 0;
-  if (quote) {
-    if (mode === 'percent') {
-      const budget = percentBudget(input, equity);
-      face = budget ? Math.floor(Number(budget) / (quote.dirty * FACE_STEP)) * FACE_STEP : 0;
-    } else {
-      const n = Number(input.replace(/,/g, ''));
-      face = Number.isFinite(n) && n > 0 ? Math.floor(n / FACE_STEP) * FACE_STEP : 0;
-    }
-    if (side === 'sell') face = Math.min(face, positions[sellSym]?.qty ?? 0);
+  function faceAt(price: number, equity: number, heldFace: number) {
+    const inputFace = Number(input.replace(/,/g, ''));
+    const lots = mode === 'percent' ? orderSize('percent', input, price, FACE_STEP, equity)?.qty ?? 0
+      : Number.isFinite(inputFace) && inputFace > 0 ? Math.floor(inputFace / FACE_STEP) : 0;
+    const face = lots * FACE_STEP;
+    return side === 'sell' ? Math.min(face, Math.max(0, heldFace)) : face;
   }
+  const equity = bond && quote ? portfolioAt(bond.symbol, quote.dirty).equity : 0;
+  const face = bond && quote ? faceAt(quote.dirty, equity, positions[bond.symbol]?.qty ?? 0) : 0;
 
   const place = async () => {
     if (!bond || !face || busy) return;
     setBusy(true);
     try {
       const price = await bondPrice(bond.symbol);
-      const verb = onFill({ symbol: bond.symbol, side, qty: face, price });
-      setMsg(`${verb === 'Bought' ? 'Bought' : 'Sold'} $${face.toLocaleString('en-US')} face of ${bondLabel(bond)} at ${per100(price)} per 100. ${side === 'buy' ? 'Paid' : 'Received'} ${usd(face * price)}.`);
+      const atFill = portfolioAt(bond.symbol, price);
+      const finalFace = faceAt(price, atFill.equity, atFill.position?.qty ?? 0);
+      if (!finalFace) throw new Error('The current portfolio and price allow less than $1,000 of face value.');
+      const verb = onFill({ symbol: bond.symbol, side, qty: finalFace, price });
+      setMsg(`${verb === 'Bought' ? 'Bought' : 'Sold'} $${finalFace.toLocaleString('en-US')} face of ${bondLabel(bond)} at ${per100(price)} per 100. ${side === 'buy' ? 'Paid' : 'Received'} ${usd(finalFace * price)}.`);
       setInput('');
     } catch (e) {
       setMsg(errorText(e));

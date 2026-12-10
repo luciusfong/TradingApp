@@ -178,15 +178,27 @@ final class WidgetData {
     }
 
     static JSONObject quote(String symbol) throws Exception {
+        return quote(symbol, false);
+    }
+
+    static JSONObject quote(String symbol, boolean datedContract) throws Exception {
         String url = "https://query1.finance.yahoo.com/v8/finance/chart/" + URLEncoder.encode(symbol, "UTF-8")
                 + "?range=1d&interval=5m&includePrePost=false";
         JSONObject meta = new JSONObject(get(url)).getJSONObject("chart").getJSONArray("result").getJSONObject(0).getJSONObject("meta");
+        if (datedContract && (!symbol.equalsIgnoreCase(meta.optString("symbol"))
+                || !positiveNumber(meta.opt("regularMarketPrice")) || !positiveNumber(meta.opt("regularMarketTime")))) {
+            throw new IllegalArgumentException("Dated contract quote unavailable.");
+        }
         double price = meta.getDouble("regularMarketPrice");
         double prev = meta.optDouble("chartPreviousClose", meta.optDouble("previousClose", price));
         JSONObject q = new JSONObject();
         q.put("p", price);
         q.put("c", prev > 0 ? (price - prev) / prev * 100 : 0);
         return q;
+    }
+
+    private static boolean positiveNumber(Object value) {
+        return value instanceof Number && Double.isFinite(((Number) value).doubleValue()) && ((Number) value).doubleValue() > 0;
     }
 
     private static String tag(String block, String name) {

@@ -89,6 +89,17 @@ export async function getQuote(symbol: string, finnhubKey: string): Promise<Quot
   return parseYahooQuote(symbol, await httpGet(yahooUrl(symbol, '1d', '5m'), 'json'));
 }
 
+/** A paper futures fill needs a price for the exact delivery and exchange requested. */
+export async function getContractPrice(contract: string): Promise<number> {
+  const data = await httpGet(yahooUrl(contract, '1d', '5m'), 'json');
+  const meta = data?.chart?.result?.[0]?.meta;
+  if (typeof meta?.symbol !== 'string' || meta.symbol.toUpperCase() !== contract || !Number.isFinite(meta.regularMarketPrice)
+    || meta.regularMarketPrice <= 0 || !Number.isFinite(meta.regularMarketTime) || meta.regularMarketTime <= 0) {
+    throw new Error(`Waiting for a dated quote for ${contract}.`);
+  }
+  return meta.regularMarketPrice;
+}
+
 export async function getSeries(symbol: string, range: Range): Promise<Series> {
   const r = RANGE[range];
   const { series } = parseYahooChart(await httpGet(yahooUrl(symbol, r.range, r.interval), 'json'));

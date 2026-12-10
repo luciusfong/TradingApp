@@ -45,14 +45,26 @@ final class StrategyCheck {
         }
     }
 
-    /** True when background strategies are on and at least one rule is active. */
     static boolean enabled(Context c) {
-        JSONObject st = state(c);
+        return enabled(state(c));
+    }
+
+    private static boolean enabled(JSONObject st) {
         if (st == null || !st.optBoolean("bg", true)) return false;
         JSONArray rules = st.optJSONArray("rules");
         for (int i = 0; rules != null && i < rules.length(); i++) {
             JSONObject r = rules.optJSONObject(i);
             if (r != null && r.optBoolean("on", false)) return true;
+        }
+        JSONObject paper = st.optJSONObject("paper");
+        JSONObject positions = paper == null ? null : paper.optJSONObject("positions");
+        if (st.has("autoRoll") && positions != null) {
+            for (Iterator<String> keys = positions.keys(); keys.hasNext();) {
+                String symbol = keys.next();
+                JSONObject held = positions.optJSONObject(symbol);
+                if (held != null && held.optBoolean("future") && held.optDouble("qty", 0) != 0
+                        && FuturesRoll.product(symbol) != null) return true;
+            }
         }
         return false;
     }
@@ -76,8 +88,8 @@ final class StrategyCheck {
     }
 
     private static void check(Context c) throws Exception {
-        if (foreground || !enabled(c)) return;
         JSONObject st = state(c);
+        if (foreground || !enabled(st)) return;
         long rev = st.optLong("rev", 0);
         JSONObject paper = st.optJSONObject("paper");
         JSONArray rulesJson = st.optJSONArray("rules");
@@ -94,7 +106,9 @@ final class StrategyCheck {
             while (keys.hasNext()) {
                 String s = keys.next();
                 JSONObject p = pos.getJSONObject(s);
-                acct.positions.put(s, new Strategies.Pos(p.getDouble("qty"), p.getDouble("avgCost"), p.optDouble("mult", 1), p.optBoolean("future", false)));
+                Strategies.Pos held = new Strategies.Pos(p.getDouble("qty"), p.getDouble("avgCost"), p.optDouble("mult", 1), p.optBoolean("future", false));
+                if (!p.isNull("contract")) held.contract = p.getString("contract");
+                acct.positions.put(s, held);
             }
         }
         List<Strategies.Rule> rules = new ArrayList<>();
@@ -136,29 +150,32 @@ final class StrategyCheck {
 
         // Price what the rules need, and the other holdings for the margin check.
         // Futures held in a dated contract (src/lib/futures.ts) are priced from that contract.
+        long now = System.currentTimeMillis();
+        Map<String, Double> dated = new LinkedHashMap<>();
+        FuturesRoll.Prices datedPrices = symbol -> {
+            if (!dated.containsKey(symbol)) dated.put(symbol, price(symbol, true));
+            return dated.get(symbol);
+        };
+        FuturesRoll.Result upkeep = st.has("autoRoll") ? FuturesRoll.run(acct, st.getBoolean("autoRoll"), now, datedPrices) : new FuturesRoll.Result();
         List<String> want = new ArrayList<>(Strategies.symbols(rules));
-        for (String s : acct.positions.keySet()) if (!want.contains(s)) want.add(s);
+        if (!want.isEmpty()) for (String s : acct.positions.keySet()) if (!want.contains(s)) want.add(s);
         Map<String, Double> prices = new LinkedHashMap<>();
         for (String s : want) {
-            JSONObject held = pos == null ? null : pos.optJSONObject(s);
-            String contract = held == null ? "" : held.optString("contract", "");
-            Double p = null;
-            if (!contract.isEmpty()) p = price(contract);
-            if (p == null) p = price(s); // a missing price leaves that rule waiting
+            Strategies.Pos held = acct.positions.get(s);
+            Double p = held != null && held.future && held.contract != null
+                    ? datedPrices.dated(held.contract) : price(s, false);
             if (p != null) prices.put(s, p);
         }
-        if (prices.isEmpty()) return;
-
-        long now = System.currentTimeMillis();
+        if (prices.isEmpty() && !upkeep.changed) return;
         Strategies.Result res = Strategies.run(acct, rules, prices, now);
-        if (!res.changed && res.fired.isEmpty()) return;
+        if (!upkeep.changed && !res.changed && res.fired.isEmpty()) return;
 
         // The app may have opened, or changed the rules, while prices were loading.
         JSONObject latest = state(c);
-        if (foreground || latest == null || latest.optLong("rev", -1) != rev) return;
+        if (foreground || latest == null || latest.optLong("rev", -1) != rev || !latest.optBoolean("bg", true)
+                || !latest.optString("autoRoll").equals(st.optString("autoRoll"))) return;
 
         // Write back: account, trades, rule states, activity log.
-        // Fields the job does not use (the futures contract, when a position was opened) are kept.
         JSONObject positions = new JSONObject();
         for (Map.Entry<String, Strategies.Pos> e : res.account.positions.entrySet()) {
             Strategies.Pos p = e.getValue();
@@ -167,15 +184,17 @@ final class StrategyCheck {
             if (p.mult != 1) o.put("mult", p.mult);
             if (p.future) o.put("future", true);
             boolean same = was != null && Math.signum(was.optDouble("qty", 0)) == Math.signum(p.qty);
-            if (same && was.has("contract")) o.put("contract", was.getString("contract"));
+            if (p.contract != null) o.put("contract", p.contract);
             if (same && was.has("since")) o.put("since", was.getLong("since"));
             if (!same) o.put("since", now);
             positions.put(e.getKey(), o);
         }
         JSONArray trades = new JSONArray();
         for (Strategies.Trade t : res.account.added) {
+            if (trades.length() >= 100) break;
             JSONObject o = new JSONObject().put("symbol", t.symbol).put("side", t.side).put("qty", t.qty).put("price", t.price).put("time", t.time);
             if (t.pnl != null) o.put("pnl", t.pnl);
+            if (t.note != null) o.put("note", t.note);
             trades.put(o);
         }
         JSONArray oldTrades = paper.optJSONArray("trades");
@@ -199,6 +218,10 @@ final class StrategyCheck {
             log.put(new JSONObject().put("ruleId", f.ruleId).put("text", f.text).put("time", f.time).put("ok", f.ok).put("bg", true));
             if (f.filledOrders > 0) lines.add(f.text);
         }
+        for (String event : upkeep.events) {
+            log.put(new JSONObject().put("ruleId", "upkeep").put("text", event).put("time", now).put("ok", true).put("bg", true));
+            lines.add(event);
+        }
         JSONArray oldLog = st.optJSONArray("log");
         for (int i = 0; oldLog != null && i < oldLog.length() && log.length() < 30; i++) log.put(oldLog.get(i));
 
@@ -212,10 +235,10 @@ final class StrategyCheck {
         TradingWidget.renderAll(c);
     }
 
-    private static Double price(String symbol) {
+    private static Double price(String symbol, boolean datedContract) {
         try {
-            double p = WidgetData.quote(symbol).getDouble("p");
-            return p > 0 ? p : null;
+            double p = WidgetData.quote(symbol, datedContract).getDouble("p");
+            return p > 0 && Double.isFinite(p) ? p : null;
         } catch (Exception e) {
             return null;
         }

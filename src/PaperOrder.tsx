@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorText } from './lib/http';
 import { contractLabel, parseContract } from './lib/futures';
-import { orderSize, type OrderSizeMode } from './lib/orderSize';
+import { orderSize, type OrderSizeMode, type PortfolioAtQuote } from './lib/orderSize';
 import type { Account, Order } from './lib/paper';
 import { contractForOrder, paperPrice } from './lib/paperUpkeep';
 import { isBond } from './lib/treasury';
@@ -16,13 +16,13 @@ type Props = {
   list: Holding[];
   positions: Account['positions'];
   finnhubKey: string;
-  equity: number; // account value, for sizing by % of portfolio
+  portfolioAt: PortfolioAtQuote;
   onFill: (order: Order) => string;
 };
 
 const pct = (v: number) => `${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
 
-export function PaperOrder({ list, positions, finnhubKey, equity, onFill }: Props) {
+export function PaperOrder({ list, positions, finnhubKey, portfolioAt, onFill }: Props) {
   const [ticker, setTicker] = useState('');
   const [mode, setMode] = useState<OrderSizeMode>('quantity');
   const [input, setInput] = useState('');
@@ -43,6 +43,7 @@ export function PaperOrder({ list, positions, finnhubKey, equity, onFill }: Prop
   const quoteKey = contract ?? symbol;
   const selectedQuote = quote?.symbol === quoteKey ? quote : null;
   const price = selectedQuote?.price;
+  const equity = price ? portfolioAt(symbol, price).equity : 0;
   const size = price ? orderSize(mode, input, price, multiplier, equity) : null;
   const choices = [...new Set([...list.map(h => h.symbol), ...Object.keys(positions), ...LARGE_CAPS, ...Object.keys(BOND_ETFS), ...Object.keys(CATALOG)])]
     .filter(s => !isBond(s) && (!isFuture(s) || holdingFor(s).mult || positions[s]?.mult))
@@ -68,13 +69,17 @@ export function PaperOrder({ list, positions, finnhubKey, equity, onFill }: Prop
     setBusy(true);
     try {
       const fillPrice = await paperPrice(symbol, contract ? { qty: 0, avgCost: 0, future: true, contract } : undefined, finnhubKey);
-      const finalSize = orderSize(mode, input, fillPrice, multiplier, equity);
+      const atFill = portfolioAt(symbol, fillPrice);
+      if (future && contract !== contractForOrder(symbol, atFill.position)) {
+        throw new Error('The futures contract changed. Review the updated quote and try again.');
+      }
+      const finalSize = orderSize(mode, input, fillPrice, multiplier, atFill.equity);
       if (!finalSize) throw new Error('Could not size this order at the latest price.');
       setQuote({ symbol: quoteKey, price: fillPrice });
       if (!finalSize.qty) throw new Error(`At the latest price the amount buys less than one ${unit}.`);
       const verb = onFill({ symbol, side, qty: finalSize.qty, price: fillPrice, future, mult: multiplier, contract });
       const what = contractInfo ? `${contractInfo.code} ` : `${labelOf(holding)} `;
-      setMessage(`${verb} ${finalSize.qty} ${what}${unit}${finalSize.qty === 1 ? '' : 's'} at ${usd(fillPrice, 6)}. Order value ${usd(finalSize.amount)}${mode === 'percent' && equity > 0 ? ` (${pct((finalSize.amount / equity) * 100)} of account value)` : ''}.`);
+      setMessage(`${verb} ${finalSize.qty} ${what}${unit}${finalSize.qty === 1 ? '' : 's'} at ${usd(fillPrice, 6)}. Order value ${usd(finalSize.amount)}${mode === 'percent' && atFill.equity > 0 ? ` (${pct((finalSize.amount / atFill.equity) * 100)} of account value)` : ''}.`);
       setInput('');
     } catch (e) {
       setMessage(errorText(e));

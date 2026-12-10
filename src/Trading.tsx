@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from './lib/http';
 import { gatewayBase, gatewayError, ibkrAccounts, ibkrPortfolio, type IbkrAccount, type LivePortfolio } from './lib/ibkr';
 import { contractLabel, parseContract } from './lib/futures';
+import { portfolioAtQuote } from './lib/orderSize';
 import { applyOrder, breakdown, newAccount, START_CASH, type Account, type Order } from './lib/paper';
 import { syncWidgetPaper } from './lib/native';
 import { priceSymbols } from './lib/paperUpkeep';
@@ -54,6 +55,7 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
   const pricesRef = useRef(prices);
   pricesRef.current = prices;
   const commit = (a: Account) => { acctRef.current = a; setAcct(a); savePaper(a); syncWidgetPaper(a); };
+  const portfolioAt = (symbol: string, price: number) => portfolioAtQuote(acctRef.current, pricesRef.current, symbol, price);
 
   // Futures are priced by the dated contract held, so a roll changes what is fetched.
   const held = Object.entries(acct.positions).map(([s, p]) => `${s}:${p.contract ?? ''}`).join(',');
@@ -260,9 +262,9 @@ function Paper({ list, finnhubKey, onOpen, info }: { list: Holding[]; finnhubKey
         </>
       )}
 
-      <PaperOrder list={list} positions={acct.positions} finnhubKey={finnhubKey} equity={b.equity} onFill={fill} />
+      <PaperOrder list={list} positions={acct.positions} finnhubKey={finnhubKey} portfolioAt={portfolioAt} onFill={fill} />
 
-      <TreasuryOrder positions={acct.positions} equity={b.equity} info={info} onFill={fill} />
+      <TreasuryOrder positions={acct.positions} portfolioAt={portfolioAt} info={info} onFill={fill} />
 
       <Strategies acct={acct} prices={prices} finnhubKey={finnhubKey} info={info} />
 

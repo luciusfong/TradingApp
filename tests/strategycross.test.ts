@@ -105,7 +105,7 @@ describe('background strategy fixture', () => {
   it('matches the fixture the Java job is checked against', () => {
     const text = fixture();
     if (process.env.UPDATE_FIXTURE || !existsSync(FIXTURE)) writeFileSync(FIXTURE, text);
-    expect(readFileSync(FIXTURE, 'utf8')).toBe(text);
+    expect(readFileSync(FIXTURE, 'utf8').replace(/\r\n/g, '\n')).toBe(text);
     const fills = (text.match(/^TEXT /gm) || []).length;
     expect(fills).toBeGreaterThan(100); // the cases exercise both rule kinds
     expect(text).toMatch(/^TEXT Rebalanced with/m);

@@ -121,6 +121,6 @@ describe('alert rules fixture', () => {
   it('matches the fixture the Java rules are checked against', () => {
     const text = render();
     if (process.env.UPDATE_FIXTURE || !existsSync(FIXTURE)) writeFileSync(FIXTURE, text);
-    expect(readFileSync(FIXTURE, 'utf8')).toBe(text);
+    expect(readFileSync(FIXTURE, 'utf8').replace(/\r\n/g, '\n')).toBe(text);
   });
 });

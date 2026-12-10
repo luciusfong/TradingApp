@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import { breakdown, type Account } from './lib/paper';
-import { BOND_ETFS, cleanSymbol, holdingFor, isFuture, LARGE_CAPS } from './lib/store';
+import { BOND_ETFS, cleanSymbol, holdingFor, isFuture, LARGE_CAPS, loadSettings } from './lib/store';
 import { TickerInput } from './TickerInput';
 import { isBond } from './lib/treasury';
 import { isTrailing, loadLog, loadRules, rebalancePlan, saveRules, trailStop, type OrderRule, type OrderType, type Plan, type RebalanceRule, type Rule, type Target } from './lib/strategy';
@@ -25,12 +27,24 @@ export function Strategies({ acct, prices, finnhubKey, info }: { acct: Account; 
   const [log, setLog] = useState(loadLog);
   const [form, setForm] = useState<'' | 'order' | 'rebalance'>('');
   const [busy, setBusy] = useState('');
+  const [notificationHint, setNotificationHint] = useState('');
   useEffect(() => {
     const reload = () => { setRules(loadRules()); setLog(loadLog()); };
     window.addEventListener(PAPER_EVENT, reload);
     return () => window.removeEventListener(PAPER_EVENT, reload);
   }, []);
   const save = (r: Rule[]) => { setRules(r); saveRules(r); };
+  const saveRebalance = async (rule: RebalanceRule) => {
+    save([rule, ...rules.filter((r) => r.kind !== 'rebalance')]);
+    setForm('');
+    setNotificationHint('');
+    if (!rule.auto || !loadSettings().bgStrategies || Capacitor.getPlatform() !== 'android') return;
+    try {
+      const { display } = await LocalNotifications.requestPermissions();
+      if (display === 'granted') return;
+    } catch { /* The rule is saved even if the permission dialog is unavailable. */ }
+    setNotificationHint('Allow TradingApp notifications in Android settings to receive background rebalance alerts.');
+  };
   const held = Object.entries(acct.positions).filter(([s, p]) => p.qty > 0 && !p.future && !isBond(s)).map(([s]) => s);
 
   const runNow = async (ruleId?: string) => {
@@ -52,7 +66,8 @@ export function Strategies({ acct, prices, finnhubKey, info }: { acct: Account; 
         <button className="btn sell" aria-pressed={form === 'rebalance'} onClick={() => setForm(form === 'rebalance' ? '' : 'rebalance')}>+ Rebalance</button>
       </div>
       {form === 'order' && <OrderForm held={held} acct={acct} prices={prices} info={info} onCancel={() => setForm('')} onSave={(r) => { save([...r, ...rules]); setForm(''); }} />}
-      {form === 'rebalance' && <RebalanceForm acct={acct} prices={prices} onCancel={() => setForm('')} onSave={(r) => { save([r, ...rules.filter((x) => x.kind !== 'rebalance')]); setForm(''); }} />}
+      {form === 'rebalance' && <RebalanceForm acct={acct} prices={prices} onCancel={() => setForm('')} onSave={saveRebalance} />}
+      {notificationHint && <p className="note" role="status">{notificationHint}</p>}
 
       {rules.length === 0 && !form && <p className="note">No strategies yet. An order waits for a price: limit, stop, or a stop that trails the price. A rebalance keeps holdings within a band around their target shares of the account.</p>}
       {rules.length > 0 && (

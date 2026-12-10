@@ -27,11 +27,12 @@ final class Strategies {
     static final class Pos {
         double qty, avgCost, mult = 1;
         boolean future;
+        String contract;
         Pos(double qty, double avgCost, double mult, boolean future) { this.qty = qty; this.avgCost = avgCost; this.mult = mult; this.future = future; }
     }
 
     static final class Trade {
-        String symbol, side;
+        String symbol, side, note;
         double qty, price;
         long time;
         Double pnl;
@@ -47,7 +48,9 @@ final class Strategies {
             a.start = start; a.cash = cash; a.realized = realized;
             for (Map.Entry<String, Pos> e : positions.entrySet()) {
                 Pos p = e.getValue();
-                a.positions.put(e.getKey(), new Pos(p.qty, p.avgCost, p.mult, p.future));
+                Pos copy = new Pos(p.qty, p.avgCost, p.mult, p.future);
+                copy.contract = p.contract;
+                a.positions.put(e.getKey(), copy);
             }
             a.added = new ArrayList<>(added);
             return a;
@@ -169,7 +172,11 @@ final class Strategies {
         }
         if (!future) cash = cents(cash - delta * price);
         if (nq == 0) next.positions.remove(symbol);
-        else next.positions.put(symbol, new Pos(nq, avgCost, mult, future));
+        else {
+            Pos updated = new Pos(nq, avgCost, mult, future);
+            updated.contract = held == null ? null : held.contract;
+            next.positions.put(symbol, updated);
+        }
         next.cash = cash;
         next.realized = realized;
         next.added.add(0, trade);

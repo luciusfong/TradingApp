@@ -10,7 +10,7 @@ import android.content.Context;
 /**
  * About once an hour, including after a restart of the phone: checks the Screener filters
  * (ScreenerCheck) when alerts are on, and runs the paper strategies (StrategyCheck) when
- * background strategies are on and a rule is active.
+ * background strategies are on and an active rule or a supported futures position needs checking.
  */
 public class ScreenerJob extends JobService {
     private static final int HOURLY = 4101;
