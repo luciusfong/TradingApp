@@ -16,6 +16,9 @@ import { adoptBackground, mirrorStrategies, onLocalChange } from './lib/mirror';
 import { checkStrategies } from './lib/strategyRun';
 import { wiseErrorText, wiseProfiles, type WiseLink } from './lib/wise';
 import { WiseView } from './Wise';
+import { Account } from './Account';
+import { googleAvailable } from './lib/google';
+import { hasLocalChanges, loadSyncState, runsAutomation, syncNow, SYNC_EVENT, type SyncOptions } from './lib/sync';
 import { BOND_ETFS, CATALOG, cleanSymbol, CURRENCIES, holdingFor, isFuture, labelOf, loadPaper, loadSettings, loadWatchlist, saveSettings, saveWatchlist, type Holding, type Settings } from './lib/store';
 
 type Tab = 'watchlist' | 'screener' | 'news' | 'trading' | 'settings';
@@ -193,17 +196,45 @@ export default function App() {
   }, [key]);
   // The background job's copy of the account and strategies. Anything it did while the
   // app was closed is taken over first, so the app's older copy never overwrites it.
+  // With Google sync, only the account's strategy phone runs them in the background (sync.ts).
+  const [syncTick, setSyncTick] = useState(0);
+  useEffect(() => {
+    const on = () => setSyncTick((t) => t + 1);
+    window.addEventListener(SYNC_EVENT, on);
+    return () => window.removeEventListener(SYNC_EVENT, on);
+  }, []);
+  const automates = useMemo(() => runsAutomation(), [syncTick]);
   useEffect(() => {
     let live = true;
     let off = () => {};
     adoptBackground().finally(() => {
       if (!live) return;
-      const sync = () => mirrorStrategies(settings.bgStrategies, settings.autoRoll);
+      const sync = () => mirrorStrategies(settings.bgStrategies && automates, settings.autoRoll);
       sync();
       off = onLocalChange(sync);
     });
     return () => { live = false; off(); };
-  }, [settings.bgStrategies, settings.autoRoll]);
+  }, [settings.bgStrategies, settings.autoRoll, automates]);
+  // Google-linked portfolio sync: when the app opens or is put away, when the connection
+  // returns, soon after a change on this phone, and every few minutes to pick up other phones.
+  const reloadSynced = useCallback(() => { setList(loadWatchlist()); setSettings(loadSettings()); setFilters(loadFilters()); }, []);
+  const runSync = useCallback((o?: SyncOptions) => syncNow(o).then((r) => { if (r === 'downloaded') reloadSynced(); return r; }), [reloadSynced]);
+  useEffect(() => {
+    if (!googleAvailable()) return;
+    let last = 0;
+    const tick = (full: boolean) => {
+      if (!loadSyncState().sub || loadSyncState().ask) return;
+      if (!full && !hasLocalChanges() && Date.now() - last < 5 * 60_000) return;
+      last = Date.now();
+      runSync().catch(() => undefined);
+    };
+    const now = () => tick(true);
+    now();
+    const t = setInterval(() => tick(false), 20_000);
+    document.addEventListener('visibilitychange', now);
+    window.addEventListener('online', now);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', now); window.removeEventListener('online', now); };
+  }, [runSync]);
   // Keep the home-screen widget and the background alert job in step with the app.
   useEffect(() => { syncWidgetWatchlist(list); }, [list]);
   useEffect(() => { syncWidgetPaper(loadPaper()); }, []);
@@ -392,7 +423,7 @@ export default function App() {
         )}
         {tab === 'screener' && <Screener list={list} onOpen={(sym) => go(`t/${encodeURIComponent(sym)}`)} finnhubKey={key} onSettings={() => setTab('settings')} info={settings.showInfo} onToggleInfo={toggleInfo} filters={filters} onFilters={updateFilters} />}
         {tab === 'trading' && <Trading list={list} finnhubKey={key} onOpen={(sym) => go(`t/${encodeURIComponent(sym)}`)} info={settings.showInfo} onToggleInfo={toggleInfo} gateway={settings.ibkrUrl} onSettings={() => setTab('settings')} />}
-        {tab === 'settings' && <SettingsView settings={settings} onChange={updateSettings} wise={wise} onWise={setWise} />}
+        {tab === 'settings' && <SettingsView settings={settings} onChange={updateSettings} wise={wise} onWise={setWise} account={<Account runSync={runSync} onReset={reloadSynced} />} />}
       </main>
       {toast && <div className="toast" role="status" onClick={() => setToast('')}>{toast}</div>}
       <nav className="tabs" aria-label="Sections">
@@ -519,7 +550,7 @@ function Detail(p: {
   );
 }
 
-function SettingsView({ settings, onChange, wise, onWise }: { settings: Settings; onChange: (s: Settings) => void; wise: WiseLink | null; onWise: (w: WiseLink | null) => void }) {
+function SettingsView({ settings, onChange, wise, onWise, account }: { settings: Settings; onChange: (s: Settings) => void; wise: WiseLink | null; onWise: (w: WiseLink | null) => void; account: React.ReactNode }) {
   const [keyDraft, setKeyDraft] = useState(settings.finnhubKey);
   const saved = keyDraft.trim() === settings.finnhubKey;
   const [ibDraft, setIbDraft] = useState(settings.ibkrUrl);
@@ -567,7 +598,7 @@ function SettingsView({ settings, onChange, wise, onWise }: { settings: Settings
   };
   return (
     <>
-    <SignIn />
+    {account}
     <div className="section-h"><h2>Wallet</h2><span className="hint">Wise</span></div>
     <WiseView link={wise} onSettings={() => document.getElementById('wise')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} info={settings.showInfo} />
     <div className="section-h"><h2>Connections and settings</h2></div>
@@ -775,30 +806,6 @@ function Dividends({ symbol, price }: { symbol: string; price: number }) {
         {price > 0 && s.total > 0 && <div><dt>Yield at today's price</dt><dd>{s.yieldPct.toFixed(2)}%</dd></div>}
         {s.last && <div><dt>Most recent</dt><dd>{money(s.last.amount)}, ex-date {date(s.last.date)}</dd></div>}
       </dl>
-    </>
-  );
-}
-
-// Sign-in is not set up yet: each provider needs the app registered from the owner's own
-// account first (Google Cloud or Firebase, Microsoft Entra, an Apple developer membership).
-function SignIn() {
-  const [shown, setShown] = useState('');
-  const providers: [string, string][] = [
-    ['Google', 'Needs a Firebase project with this app registered (package name and signing fingerprint).'],
-    ['Microsoft', 'Needs the Firebase project plus an app registration in Microsoft Entra.'],
-    ['Apple', 'Needs a paid Apple developer membership and a Services ID.'],
-  ];
-  return (
-    <>
-      <div className="section-h"><h2>Account</h2><span className="hint">Not set up yet</span></div>
-      <div className="signin">
-        {providers.map(([name, why]) => (
-          <button key={name} className="btn sell" aria-disabled="true" onClick={() => setShown(shown === name ? '' : name)}>
-            Continue with {name}
-          </button>
-        ))}
-        {shown && <p className="help">{providers.find(([n]) => n === shown)![1]} Until then, use Backup below to move your data to another phone.</p>}
-      </div>
     </>
   );
 }
