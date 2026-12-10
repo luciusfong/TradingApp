@@ -653,7 +653,7 @@ describe('backup', () => {
     expect((b.data['ta.settings'] as any).notify).toBe(false);
     expect((b.data['ta.settings'] as any).currency).toBe('MYR');
     expect(b.savedAt).toBe('2026-11-16T05:40:00.000Z');
-    expect(backupName(new Date('2026-11-16T05:40:00Z'))).toBe('TradingApp-backup-2026-11-16.json');
+    expect(backupName(new Date('2026-11-16T05:40:00Z'))).toBe('Midas-backup-2026-11-16.json');
     expect(describeBackup(b)).toMatch(/2 watchlist tickers, 1 paper position, settings/);
   });
   it('restores onto another phone and keeps that phone\'s own key', () => {
@@ -667,10 +667,13 @@ describe('backup', () => {
     expect(other.read('ta.paper').cash).toBe(99000);
     expect(other.read('ta.v3')).toBe(true);
   });
+  it('restores backups made before the rename to Midas', () => {
+    expect(readBackup(JSON.stringify({ app: 'TradingApp', kind: 'backup', version: 1, savedAt: '', data: {} }))).toHaveProperty('backup');
+  });
   it('rejects files that are not a backup', () => {
-    expect(readBackup('hello')).toEqual({ error: 'This file is not a TradingApp backup.' });
+    expect(readBackup('hello')).toEqual({ error: 'This file is not a Midas backup.' });
     expect(readBackup(JSON.stringify({ app: 'Other', kind: 'backup', version: 1, data: {} }))).toHaveProperty('error');
-    expect(readBackup(JSON.stringify({ app: 'TradingApp', kind: 'backup', version: 2, savedAt: '', data: {} }))).toEqual({ error: 'This backup was made by a newer version of TradingApp. Update the app, then restore.' });
+    expect(readBackup(JSON.stringify({ app: 'Midas', kind: 'backup', version: 2, savedAt: '', data: {} }))).toEqual({ error: 'This backup was made by a newer version of Midas. Update the app, then restore.' });
   });
 });
 

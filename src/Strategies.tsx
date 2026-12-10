@@ -43,7 +43,7 @@ export function Strategies({ acct, prices, finnhubKey, info }: { acct: Account; 
       const { display } = await LocalNotifications.requestPermissions();
       if (display === 'granted') return;
     } catch { /* The rule is saved even if the permission dialog is unavailable. */ }
-    setNotificationHint('Allow TradingApp notifications in Android settings to receive background rebalance alerts.');
+    setNotificationHint('Allow Midas notifications in Android settings to receive background rebalance alerts.');
   };
   const held = Object.entries(acct.positions).filter(([s, p]) => p.qty > 0 && !p.future && !isBond(s)).map(([s]) => s);
 

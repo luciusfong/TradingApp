@@ -7,7 +7,8 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 
 const KEYS = ['ta.watchlist', 'ta.settings', 'ta.filters', 'ta.paper'] as const;
-export interface Backup { app: 'TradingApp'; kind: 'backup'; version: 1; savedAt: string; data: Record<string, unknown> }
+// Backups made before the rename to Midas carry app: 'TradingApp' and still restore.
+export interface Backup { app: 'Midas' | 'TradingApp'; kind: 'backup'; version: 1; savedAt: string; data: Record<string, unknown> }
 type Get = (key: string) => string | null;
 type Set = (key: string, value: string) => void;
 
@@ -23,13 +24,13 @@ export function makeBackup(get: Get, now = new Date()): Backup {
     const v = parse(get(k));
     if (v !== undefined) data[k] = k === 'ta.settings' ? withoutSecrets(v) : v;
   }
-  return { app: 'TradingApp', kind: 'backup', version: 1, savedAt: now.toISOString(), data };
+  return { app: 'Midas', kind: 'backup', version: 1, savedAt: now.toISOString(), data };
 }
 
 export function readBackup(text: string): { backup: Backup } | { error: string } {
   const b = parse(text);
-  if (!b || b.app !== 'TradingApp' || b.kind !== 'backup' || typeof b.data !== 'object' || b.data === null) return { error: 'This file is not a TradingApp backup.' };
-  if (b.version !== 1) return { error: 'This backup was made by a newer version of TradingApp. Update the app, then restore.' };
+  if (!b || (b.app !== 'Midas' && b.app !== 'TradingApp') || b.kind !== 'backup' || typeof b.data !== 'object' || b.data === null) return { error: 'This file is not a Midas backup.' };
+  if (b.version !== 1) return { error: 'This backup was made by a newer version of Midas. Update the app, then restore.' };
   return { backup: b as Backup };
 }
 
@@ -54,7 +55,7 @@ export function applyBackup(b: Backup, get: Get, set: Set): void {
   set('ta.v3', 'true'); // the restored watchlist is the user's own; never treat it as the old pre-filled one
 }
 
-export const backupName = (now = new Date()) => `TradingApp-backup-${now.toISOString().slice(0, 10)}.json`;
+export const backupName = (now = new Date()) => `Midas-backup-${now.toISOString().slice(0, 10)}.json`;
 
 // On the phone this opens Android's share sheet, so the file can go to Google
 // Drive, OneDrive, Gmail or anywhere else. Returns false if the sheet was dismissed.
@@ -71,7 +72,7 @@ export async function shareBackup(b: Backup): Promise<boolean> {
   }
   const file = await Filesystem.writeFile({ path: name, data: text, directory: Directory.Cache, encoding: Encoding.UTF8 });
   try {
-    await Share.share({ title: 'TradingApp backup', files: [file.uri], dialogTitle: 'Save backup to' });
+    await Share.share({ title: 'Midas backup', files: [file.uri], dialogTitle: 'Save backup to' });
     return true;
   } catch (e) {
     if (/cancel/i.test(e instanceof Error ? e.message : String(e))) return false;

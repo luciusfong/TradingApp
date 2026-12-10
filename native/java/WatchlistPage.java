@@ -19,7 +19,7 @@ final class WatchlistPage extends WidgetPage {
 
     @Override
     String emptyText(Context c) {
-        return WidgetData.watchlist(c) == null ? "Open TradingApp once to load your watchlist." : "Your watchlist is empty.";
+        return WidgetData.watchlist(c) == null ? "Open Midas once to load your watchlist." : "Your watchlist is empty.";
     }
 
     @Override

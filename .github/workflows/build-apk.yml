@@ -74,18 +74,18 @@ jobs:
         run: rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk TradingApp-0.1.${{ github.run_number }}.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk Midas-0.1.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: TradingApp-apk
-          path: TradingApp-*.apk
+          name: Midas-apk
+          path: Midas-*.apk
 
       - name: Publish release
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v0.1.${{ github.run_number }}" TradingApp-*.apk \
-            --title "TradingApp 0.1.${{ github.run_number }}" \
+          gh release create "v0.1.${{ github.run_number }}" Midas-*.apk \
+            --title "Midas 0.1.${{ github.run_number }}" \
             --notes "Built from ${{ github.sha }}. Download the .apk below on your Android phone and open it to install."

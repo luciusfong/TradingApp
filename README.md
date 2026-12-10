@@ -1,6 +1,8 @@
-# TradingApp
+# Midas
 
 US market data, news sentiment, screens and paper trading for Android. No server: everything runs on the phone.
+
+The app was called TradingApp before it was renamed Midas. Its Android application ID and Java package stay `com.zlhng.tradingapp`, so new builds install as updates over the old app and keep its data; changing the ID would make Android treat it as a separate app.
 
 - **Watchlist** (starts empty) with quotes, daily change and a sentiment tape (one bar per recent headline). Futures and the dollar index can be added by broker-style names: `CLmain`, `NQmain`, `UBmain`, `GCmain`, `ESmain`, `USDindex`.
 - **Ticker page** with price chart (1D to 1Y) and scored, de-duplicated headlines.
@@ -95,6 +97,6 @@ Repository secrets (Settings, Secrets and variables, Actions):
 | `ANDROID_KEY_ALIAS` | the key's alias |
 | `ANDROID_KEY_PASSWORD` | the key's password |
 
-A new keystore can be made with `keytool -genkeypair -v -keystore release.jks -alias tradingapp -keyalg RSA -keysize 4096 -validity 10000`. `scripts/add-signing.mjs` adds the signing setup to the generated Android project; pull requests are built and signed the same way but not published.
+A new keystore can be made with `keytool -genkeypair -v -keystore release.jks -alias midas -keyalg RSA -keysize 4096 -validity 10000`. `scripts/add-signing.mjs` adds the signing setup to the generated Android project; pull requests are built and signed the same way but not published.
 
 Builds up to 0.1.20 were signed with a key that was published in this repository's history. Their key differs from the current one, so updating from one of them needs the app uninstalled once (export a backup from Settings first).
