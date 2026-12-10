@@ -1,6 +1,6 @@
 {
   "appId": "com.zlhng.tradingapp",
-  "appName": "TradingApp",
+  "appName": "Midas",
   "webDir": "dist",
   "android": { "allowMixedContent": false }
 }

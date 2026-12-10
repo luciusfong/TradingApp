@@ -101,7 +101,7 @@ public class TradingWidget extends AppWidgetProvider {
             v.setTextColor(TABS[i], c.getColor(i == tab ? R.color.w_ink : R.color.w_ink3));
             // The data address makes each tab's intent distinct, so every tab keeps its own extras.
             Intent pick = new Intent(c, TradingWidget.class).setAction(ACTION_TAB)
-                    .setData(Uri.parse("tradingapp://widget/" + id + "/" + i)).putExtra("id", id).putExtra("tab", i);
+                    .setData(Uri.parse("midas://widget/" + id + "/" + i)).putExtra("id", id).putExtra("tab", i);
             v.setOnClickPendingIntent(TABS[i], PendingIntent.getBroadcast(c, 0, pick, PI_FLAGS));
         }
         long at = WidgetData.updatedAt(c);

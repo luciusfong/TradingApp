@@ -67,7 +67,7 @@ final class PositionsPage extends WidgetPage {
 
     @Override
     String emptyText(Context c) {
-        return "Open TradingApp once to load your paper account.";
+        return "Open Midas once to load your paper account.";
     }
 
     @Override

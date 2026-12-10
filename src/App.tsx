@@ -555,7 +555,7 @@ function SettingsView({ settings, onChange, wise, onWise }: { settings: Settings
       try {
         const r = await LocalNotifications.requestPermissions();
         if (r.display !== 'granted') {
-          setNotifyMsg('Notifications are blocked for TradingApp. Allow them in Android settings, then switch this on again.');
+          setNotifyMsg('Notifications are blocked for Midas. Allow them in Android settings, then switch this on again.');
           return;
         }
       } catch (e) {
