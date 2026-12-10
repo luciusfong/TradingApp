@@ -6,7 +6,8 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 
-const KEYS = ['ta.watchlist', 'ta.settings', 'ta.filters', 'ta.paper'] as const;
+// ta.rules and ta.rulelog: paper strategies and their activity, included since portfolio sync.
+const KEYS = ['ta.watchlist', 'ta.settings', 'ta.filters', 'ta.paper', 'ta.rules', 'ta.rulelog'] as const;
 // Backups made before the rename to Midas carry app: 'TradingApp' and still restore.
 export interface Backup { app: 'Midas' | 'TradingApp'; kind: 'backup'; version: 1; savedAt: string; data: Record<string, unknown> }
 type Get = (key: string) => string | null;
@@ -41,15 +42,17 @@ export function describeBackup(b: Backup): string {
   const positions = paper && typeof paper.positions === 'object' && paper.positions ? Object.keys(paper.positions).length : 0;
   const when = new Date(b.savedAt);
   const date = isNaN(when.getTime()) ? 'an unknown date' : when.toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  return `Backup from ${date}: ${tickers} watchlist ${tickers === 1 ? 'ticker' : 'tickers'}, ${positions} paper ${positions === 1 ? 'position' : 'positions'}, settings and Screener filters.`;
+  return `Backup from ${date}: ${tickers} watchlist ${tickers === 1 ? 'ticker' : 'tickers'}, ${positions} paper ${positions === 1 ? 'position' : 'positions'}, ${Array.isArray(b.data['ta.rules']) ? 'strategies, ' : ''}settings and Screener filters.`;
 }
 
-// Replaces what is on the phone with the backup. The Finnhub key already on this phone is kept.
+// Replaces what is on the phone with the backup. The Finnhub key and IBKR gateway already on this phone are kept.
 export function applyBackup(b: Backup, get: Get, set: Set): void {
   const keep = parse(get('ta.settings'));
   for (const k of KEYS) {
     if (!(k in b.data)) continue;
-    const v = k === 'ta.settings' ? { ...withoutSecrets(b.data[k]), finnhubKey: typeof keep?.finnhubKey === 'string' ? keep.finnhubKey : '' } : b.data[k];
+    const v = k === 'ta.settings'
+      ? { ...withoutSecrets(b.data[k]), finnhubKey: typeof keep?.finnhubKey === 'string' ? keep.finnhubKey : '', ...(typeof keep?.ibkrUrl === 'string' && !(b.data[k] as any)?.ibkrUrl ? { ibkrUrl: keep.ibkrUrl } : {}) }
+      : b.data[k];
     set(k, JSON.stringify(v));
   }
   set('ta.v3', 'true'); // the restored watchlist is the user's own; never treat it as the old pre-filled one

@@ -7,6 +7,7 @@ import { TickerInput } from './TickerInput';
 import { isBond } from './lib/treasury';
 import { isTrailing, loadLog, loadRules, rebalancePlan, saveRules, trailStop, type OrderRule, type OrderType, type Plan, type RebalanceRule, type Rule, type Target } from './lib/strategy';
 import { checkStrategies, PAPER_EVENT } from './lib/strategyRun';
+import { runsAutomation } from './lib/sync';
 
 const fmt = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const when = (t: number) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -68,6 +69,7 @@ export function Strategies({ acct, prices, finnhubKey, info }: { acct: Account; 
       {form === 'order' && <OrderForm held={held} acct={acct} prices={prices} info={info} onCancel={() => setForm('')} onSave={(r) => { save([...r, ...rules]); setForm(''); }} />}
       {form === 'rebalance' && <RebalanceForm acct={acct} prices={prices} onCancel={() => setForm('')} onSave={saveRebalance} />}
       {notificationHint && <p className="note" role="status">{notificationHint}</p>}
+      {rules.some((r) => r.on) && !runsAutomation() && <p className="note">These run on your other phone signed in to Google, so nothing fills twice. Change that in Profile, Account.</p>}
 
       {rules.length === 0 && !form && <p className="note">No strategies yet. An order waits for a price: limit, stop, or a stop that trails the price. A rebalance keeps holdings within a band around their target shares of the account.</p>}
       {rules.length > 0 && (
